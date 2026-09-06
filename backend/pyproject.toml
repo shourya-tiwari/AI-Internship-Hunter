@@ -27,12 +27,16 @@ dependencies = [
     "typer>=0.12",
     "PyJWT[crypto]>=2.8",
     "tldextract>=5.1",
+    "feedparser>=6.0",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.2",
     "pytest-cov>=5.0",
+    "pytest-asyncio>=0.24",
     "ruff>=0.5.0",
     "mypy>=1.10",
     "import-linter>=2.0",
@@ -101,7 +105,7 @@ warn_unreachable = true
 exclude = ["migrations/", "build/"]
 
 [[tool.mypy.overrides]]
-module = ["celery.*"]
+module = ["celery.*", "feedparser.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -117,6 +121,7 @@ warn_return_any = false
 # --------------------------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"
 addopts = "-ra --strict-markers --cov=app --cov-report=term-missing"
 filterwarnings = [
     "error",
