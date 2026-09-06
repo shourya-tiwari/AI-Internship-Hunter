@@ -8,6 +8,47 @@ no public release cadence yet; each milestone lands on `main` behind a PR.
 
 ## [Unreleased]
 
+### M2 — Discovery framework + providers
+
+**Added**
+- **`core/http.PoliteClient`** — async HTTP client with per-host rate limiting, retry/backoff
+  (honouring `Retry-After`), `robots.txt` checks for HTML fetches, and in-run ETag conditional
+  GETs.
+- **Provider plugin framework** (`integrations/sources/`): `SourceProvider` protocol,
+  `RawCompany`/`RawJob` DTOs, `DiscoveryContext`, and a `settings`-driven registry
+  (`providers.enabled` / `providers.config`, both UI-editable).
+- **7 providers**: `greenhouse`, `lever`, `ashby` (ATS JSON APIs), `yc` (yc-oss dataset),
+  `rss` (feedparser), `careers_page` (heuristic + per-domain CSS override), `vc_portfolio`
+  (config-driven CSS/JSON extractors). Each contract-tested against a recorded fixture.
+- **`domains/companies/scoring.py`** — deterministic weighted scorer
+  (`ai_domain_match`, `has_internship_role`, `hiring_recency`, `small_team`, `stack_match`,
+  `location_fit`) → `discovery_score` (0–100) + `priority` bucket. Weights from
+  `settings["scoring.weights"]`.
+- **Discovery pipeline** (`pipelines/discovery.py`): async fan-out (`asyncio.gather`) → normalize
+  → dedup (`core/dedup`) → score → upsert `companies` / `jobs` / `company_sources`. Emits
+  per-provider `stage_runs`, tolerates partial failure, supports cooperative cancellation.
+- Migration `0004_pipeline_runs`: `pipeline_runs` + `stage_runs` execution-tracking tables.
+- `CompanyService.ingest` / `JobService.ingest` — upsert semantics for the pipeline (fill blanks,
+  preserve operator edits) distinct from `create()`.
+- API: `POST /pipeline/stages/discovery:run` (owner or n8n service token → `202` + `run_id`),
+  `GET /pipeline/runs`, `GET /pipeline/runs/{id}` (n8n poll target, includes `stage_runs` +
+  `next`), `POST /pipeline/runs/{id}/cancel`, `GET /pipeline/providers`,
+  `PATCH /pipeline/providers/{key}`.
+- Celery `workers.run_discovery_task`; `app.cli pipeline run discovery [--providers a,b]`.
+- n8n `infra/n8n/10-daily-discovery.json` — 09:00 cron → trigger → poll loop → branch on
+  status / `companies_new`, with HTTP retry + failure alert.
+- Frontend: **Providers** admin page (toggle + JSON config editor + last-run status),
+  **Discovery** runs page (list + per-run stage drill-down + auto-refresh + "Run now"), and
+  `source` / `discovery_score` columns on the company list.
+- Deps: `feedparser`, `beautifulsoup4`, `lxml`, `pytest-asyncio`.
+
+**Decisions**
+- ADR-023: discovery fetches async, persists synchronously (keeps ADR-020's sync DB layer).
+- ADR-024: ATS/aggregator providers skip `robots.txt` (documented public APIs); HTML providers
+  honour it.
+
+**Not in scope**: contact discovery (M4), AI research (M3), outreach.
+
 ### M1 — Manual data foundation
 
 **Added**

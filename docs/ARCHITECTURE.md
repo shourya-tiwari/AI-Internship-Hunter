@@ -97,8 +97,10 @@ backend/
       analytics/            # dashboard aggregates, daily & weekly reports
       profile/              # candidate profile, resumes, settings/feature flags
     pipelines/
-      base.py               # Stage protocol: run(ctx) -> StageResult (idempotent, resumable)
-      discovery.py          # orchestrates provider fan-out + dedup + persistence
+      base.py               # RunTracker: owns pipeline_runs + stage_runs, partial-failure, cancel
+      models.py             # PipelineRun / StageRun ORM  (run-tracking data lives here, not a domain)
+      repository.py service.py schemas.py   # run queries + provider admin (served by api/v1/pipeline.py)
+      discovery.py          # M2: async provider fan-out -> dedup -> score -> persist
       research.py
       outreach_gen.py
       send.py               # (thin) marks due items; actual send is the worker loop

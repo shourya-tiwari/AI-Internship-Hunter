@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
@@ -158,6 +159,55 @@ class CompanyRepository:
             )
         )
         self._session.flush()
+
+    def upsert_source(
+        self,
+        company_id: uuid.UUID,
+        *,
+        source_key: str,
+        external_id: str | None,
+        url: str | None,
+        raw_payload: dict[str, Any] | None,
+    ) -> bool:
+        """Insert a ``company_sources`` row or bump ``last_seen_at`` on an existing one.
+
+        Returns ``True`` when a new provenance row was created.
+        """
+        if external_id is not None:
+            existing = self._session.scalar(
+                select(CompanySource).where(
+                    CompanySource.source_key == source_key,
+                    CompanySource.external_id == external_id,
+                )
+            )
+        else:
+            existing = self._session.scalar(
+                select(CompanySource).where(
+                    CompanySource.company_id == company_id,
+                    CompanySource.source_key == source_key,
+                    CompanySource.external_id.is_(None),
+                )
+            )
+        now = func.now()
+        if existing is not None:
+            existing.last_seen_at = now
+            if url:
+                existing.url = url
+            if raw_payload is not None:
+                existing.raw_payload = raw_payload
+            self._session.flush()
+            return False
+        self._session.add(
+            CompanySource(
+                company_id=company_id,
+                source_key=source_key,
+                external_id=external_id,
+                url=url,
+                raw_payload=raw_payload,
+            )
+        )
+        self._session.flush()
+        return True
 
     def slug_exists(self, slug: str) -> bool:
         return self._session.scalar(select(Company.id).where(Company.slug == slug)) is not None

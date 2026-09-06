@@ -1,0 +1,141 @@
+{
+  "name": "10 - Daily discovery",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 9 * * *" }] }
+      },
+      "id": "d10-0000-4000-8000-000000000001",
+      "name": "Every day 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [200, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/stages/discovery:run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"correlation_id\": \"{{ $execution.id }}\" }",
+        "options": { "timeout": 10000, "retry": { "retry": { "maxTries": 3, "waitBetweenTries": 5000 } } }
+      },
+      "id": "d10-0000-4000-8000-000000000002",
+      "name": "Trigger discovery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 320]
+    },
+    {
+      "parameters": { "amount": 30, "unit": "seconds" },
+      "id": "d10-0000-4000-8000-000000000003",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [660, 320]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/runs/{{ $('Trigger discovery').item.json.data.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }
+          ]
+        },
+        "options": { "timeout": 10000 }
+      },
+      "id": "d10-0000-4000-8000-000000000004",
+      "name": "Poll run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "still-running",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "running",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000005",
+      "name": "Still running?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1100, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "failed",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "failed",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000006",
+      "name": "Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1320, 420]
+    },
+    {
+      "parameters": { "errorMessage": "=Daily discovery run failed: {{ $json.data.error }}" },
+      "id": "d10-0000-4000-8000-000000000007",
+      "name": "Alert: discovery failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1540, 520]
+    },
+    {
+      "parameters": {},
+      "id": "d10-0000-4000-8000-000000000008",
+      "name": "Discovery complete (research runs in M3)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1540, 320]
+    }
+  ],
+  "connections": {
+    "Every day 09:00": { "main": [[{ "node": "Trigger discovery", "type": "main", "index": 0 }]] },
+    "Trigger discovery": { "main": [[{ "node": "Wait", "type": "main", "index": 0 }]] },
+    "Wait": { "main": [[{ "node": "Poll run", "type": "main", "index": 0 }]] },
+    "Poll run": { "main": [[{ "node": "Still running?", "type": "main", "index": 0 }]] },
+    "Still running?": {
+      "main": [
+        [{ "node": "Wait", "type": "main", "index": 0 }],
+        [{ "node": "Failed?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Failed?": {
+      "main": [
+        [{ "node": "Alert: discovery failed", "type": "main", "index": 0 }],
+        [{ "node": "Discovery complete (research runs in M3)", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "pinData": {},
+  "tags": ["discovery", "m2"]
+}

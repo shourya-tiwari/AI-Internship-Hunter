@@ -1,0 +1,20 @@
+[
+  {
+    "id": "abc-123",
+    "text": "AI Research Intern",
+    "hostedUrl": "https://jobs.lever.co/beta/abc-123",
+    "categories": { "location": "London, UK", "commitment": "Internship", "team": "Research" },
+    "workplaceType": "hybrid",
+    "descriptionPlain": "Work with our ML team.",
+    "createdAt": 1755676800000
+  },
+  {
+    "id": "def-456",
+    "text": "Staff Software Engineer",
+    "hostedUrl": "https://jobs.lever.co/beta/def-456",
+    "categories": { "location": "Remote", "commitment": "Full-time" },
+    "workplaceType": "remote",
+    "descriptionPlain": "Backend systems.",
+    "createdAt": 1748736000000
+  }
+]

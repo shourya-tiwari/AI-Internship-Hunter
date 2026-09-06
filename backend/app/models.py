@@ -13,6 +13,7 @@ from app.domains.jobs.models import Job
 from app.domains.profile.models import Profile
 from app.domains.settings.models import Setting
 from app.domains.suppression.models import SuppressionEntry
+from app.pipelines.models import PipelineRun, StageRun
 
 __all__ = [
     "Base",
@@ -22,7 +23,9 @@ __all__ = [
     "GmailSyncState",
     "Job",
     "OAuthToken",
+    "PipelineRun",
     "Profile",
     "Setting",
+    "StageRun",
     "SuppressionEntry",
 ]

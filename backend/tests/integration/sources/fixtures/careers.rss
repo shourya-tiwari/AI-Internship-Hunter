@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Eta AI Jobs</title>
+    <link>https://eta.ai/careers</link>
+    <item>
+      <title>NLP Research Intern</title>
+      <link>https://eta.ai/jobs/nlp-intern</link>
+      <description>Transformers and evaluation.</description>
+      <guid>eta-1</guid>
+      <pubDate>Mon, 18 Aug 2026 12:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Senior ML Engineer</title>
+      <link>https://eta.ai/jobs/senior-ml</link>
+      <description>Own the training stack.</description>
+      <guid>eta-2</guid>
+      <pubDate>Tue, 01 Jul 2026 12:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

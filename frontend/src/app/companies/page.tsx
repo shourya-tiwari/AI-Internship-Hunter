@@ -98,6 +98,8 @@ export default function CompaniesPage() {
             <tr>
               <Th>Name</Th>
               <Th>Domain</Th>
+              <Th>Source</Th>
+              <Th>Score</Th>
               <Th>Priority</Th>
               <Th>Status</Th>
               <Th>Internships</Th>
@@ -114,6 +116,10 @@ export default function CompaniesPage() {
                   </Link>
                 </Td>
                 <Td className="text-muted-foreground">{c.domain ?? "—"}</Td>
+                <Td className="text-muted-foreground">{c.first_source_key ?? "—"}</Td>
+                <Td className="tabular-nums">
+                  {c.discovery_score != null ? Math.round(c.discovery_score) : "—"}
+                </Td>
                 <Td>
                   <Badge>{c.priority}</Badge>
                 </Td>

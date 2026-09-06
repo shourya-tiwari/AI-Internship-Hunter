@@ -63,6 +63,16 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = True
 
+    # -- Discovery / crawling (M2) --------------------------------------------
+    discovery_user_agent: str = (
+        "AIInternshipHunter/0.1 (+https://github.com/shourya-tiwari/AI-Internship-Hunter)"
+    )
+    discovery_http_timeout: float = 20.0
+    discovery_max_concurrency: int = 8
+    discovery_per_host_min_interval: float = 1.0
+    discovery_max_retries: int = 3
+    discovery_respect_robots: bool = True
+
     # -- Health / readiness -----------------------------------------------------
     # Which dependencies must be healthy for ``/health/ready`` to report ready.
     # M0 only hard-requires the database; M11 tightens this (ROADMAP.md).
