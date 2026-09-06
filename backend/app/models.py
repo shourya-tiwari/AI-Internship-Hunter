@@ -6,8 +6,23 @@ Import this (not the individual model modules) wherever the full metadata is nee
 from __future__ import annotations
 
 from app.core.db import Base
+from app.domains.companies.models import Company, CompanySource
+from app.domains.contacts.models import Contact
 from app.domains.email.models import GmailSyncState, OAuthToken
+from app.domains.jobs.models import Job
 from app.domains.profile.models import Profile
 from app.domains.settings.models import Setting
+from app.domains.suppression.models import SuppressionEntry
 
-__all__ = ["Base", "GmailSyncState", "OAuthToken", "Profile", "Setting"]
+__all__ = [
+    "Base",
+    "Company",
+    "CompanySource",
+    "Contact",
+    "GmailSyncState",
+    "Job",
+    "OAuthToken",
+    "Profile",
+    "Setting",
+    "SuppressionEntry",
+]

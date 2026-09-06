@@ -4,9 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-**Milestone M0 (walking skeleton) is complete** on branch `feat/m0-walking-skeleton`. The backend
-(FastAPI + Celery), a minimal Next.js frontend, Docker Compose, and CI exist. No product features
-yet — M1 (companies/contacts/jobs) is next. Track progress in `docs/TASKS.md`.
+**M0 (walking skeleton) and M1 (manual data foundation) are complete.** M0 is merged to `main`;
+M1 is on branch `feat/m1-manual-data-foundation`. Implemented: FastAPI + Celery backend, Next.js
+frontend, Docker Compose, CI, and full manual CRUD (+ search / filter / sort / paginate / dedup)
+for **companies, contacts, jobs** with a management UI. **M2 (discovery provider framework) is
+next.** Track progress in `docs/TASKS.md`; per-milestone notes in `CHANGELOG.md`.
 
 ## Commands
 
@@ -84,8 +86,11 @@ lifecycle, and reports via a dashboard + notifications.
 - **Manual approval is the default send mode; Bulk is opt-in** (`settings.outreach.default_mode`)
   with full guardrails (random intervals, daily/hourly caps, warmup, cooldown, bounce auto-pause,
   reply-aware sequencing, global emergency stop). `[ADR-013]`
-- **Dedup is first-class** at every ingestion point — domain normalization (publicsuffix), pg_trgm
-  fuzzy name match, LinkedIn-URL match. One reusable `core/dedup` module.
+- **Dedup is first-class** at every ingestion point — `core/dedup` (M1): `normalize_domain`
+  (tldextract, offline), `normalize_linkedin_url`, `slugify`, `normalize_name_key`, and a
+  model-agnostic `DuplicateMatcher` (exact + pg_trgm fuzzy). Each domain's repository has a
+  `find_duplicate()`; a hit → `409` + `existing_id`. Domain / LinkedIn / ATS id / posting URL are
+  authoritative; fuzzy name is a fallback for domain-less entries only.
 - **LLM calls are versioned + cached + metered.** Every stored AI artifact records `model` +
   `prompt_version`; cache key = `sha256(prompt_version + normalized_input)`; `llm_calls` holds the
   cost ledger; a monthly budget cap can pause AI stages. Changing a prompt bumps its version.
@@ -111,3 +116,8 @@ web, n8n) on Railway / VPS.
   stages before write/send stages; manual sending before bulk. No milestone leaves `main` broken.
 - Resolve the relevant **open question** in `docs/DECISIONS.md` before starting a milestone it
   blocks (notably Q1 compliance → M4, Q2 sending domain → M6).
+
+## What to make sure
+
+- Do not make claude the co author while commiting and pushing it to github
+- Untrack CLAUDE.md from the git commits

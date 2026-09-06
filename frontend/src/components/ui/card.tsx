@@ -12,12 +12,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
-  return (
-    <h3
-      className={cn("text-sm font-medium text-muted-foreground", className)}
-      {...props}
-    />
-  );
+  return <h3 className={cn("text-sm font-medium text-muted-foreground", className)} {...props} />;
 }
 
 export function CardValue({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {

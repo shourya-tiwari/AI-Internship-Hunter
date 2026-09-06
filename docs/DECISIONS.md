@@ -477,6 +477,37 @@ step). Noted in ROADMAP M0 and ARCHITECTURE §13.
 
 ---
 
+## ADR-022 — M1 scope: defer `applications`, scoring, and the event bus
+
+**Status:** Accepted (M1)
+
+**Context.** ROADMAP M1 originally bundled the three core entities (companies, contacts, jobs)
+with an `applications` lifecycle table + read-only pipeline board, a deterministic company
+scoring rubric, and an in-process event-bus scaffold. The operator's M1 request named only the
+three entities plus dedup, tests, and a management UI.
+
+**Decision.** M1 ships **only** companies, contacts, jobs (full manual CRUD + dedup + UI) plus
+the small supporting `company_sources` and `suppression_list` tables. Deferred:
+
+| Deferred | To | Why |
+|---|---|---|
+| `applications` + `application_stage_history` + pipeline board | a later milestone (earliest M5) | The lifecycle has no data until outreach exists; an empty Kanban board is UI with nothing to show. |
+| `domains/companies/scoring.py` (rubric → `discovery_score` / `priority`) | M2 | Only matters once discovery ingests companies at volume; manual entry sets priority by hand. `discovery_score` column already exists. |
+| `core/events.py` event bus | the milestone that adds the first consumer (M2 or M9) | Adding an unused pub/sub scaffold now is speculative complexity. |
+| duplicate `merge()` | when the UI needs it | `409 Conflict` + `existing_id` (open the existing record) covers M1. |
+
+**Rationale.** Keeps M1 tightly scoped to what the operator asked for and to what has real data,
+while still landing the reusable dedup engine that M2 depends on. Every deferred item is additive
+and blocked by nothing.
+
+**Alternatives.** Build all of ROADMAP M1 as written (rejected: `applications`/board/scoring would
+be built against zero data and reworked once outreach and discovery exist).
+
+**Consequences.** ROADMAP M1 scope section and TASKS M1 updated with the deferrals. A future
+milestone must pick up `applications` before interview tracking (spec Feature 8) is meaningful.
+
+---
+
 ## Open questions (to resolve before the dependent milestone)
 
 | # | Question | Blocks | Leaning |

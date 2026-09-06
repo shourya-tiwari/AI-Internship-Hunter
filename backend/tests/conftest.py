@@ -113,3 +113,23 @@ def owner_headers() -> dict[str, str]:
 @pytest.fixture
 def service_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {SERVICE_TOKEN}"}
+
+
+@pytest.fixture
+def make_company(client: TestClient, owner_headers: dict[str, str]):
+    """Factory: create a company via the API and return its serialized data."""
+    counter = {"n": 0}
+
+    def _make(**overrides: object) -> dict:
+        counter["n"] += 1
+        n = counter["n"]
+        body: dict[str, object] = {
+            "name": f"Company {n}",
+            "website": f"https://company{n}.ai",
+        }
+        body.update(overrides)
+        resp = client.post("/api/v1/companies", json=body, headers=owner_headers)
+        assert resp.status_code == 201, resp.text
+        return resp.json()["data"]
+
+    return _make

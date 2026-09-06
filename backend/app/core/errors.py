@@ -35,10 +35,12 @@ class AppError(Exception):
         *,
         errors: list[dict[str, Any]] | None = None,
         headers: dict[str, str] | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         self.detail = detail or self.title
         self.errors = errors
         self.headers = headers
+        self.extra = extra
         super().__init__(self.detail)
 
     def to_problem(self, instance: str) -> dict[str, Any]:
@@ -49,6 +51,8 @@ class AppError(Exception):
             "detail": self.detail,
             "instance": instance,
         }
+        if self.extra:
+            body.update(self.extra)
         if self.errors:
             body["errors"] = self.errors
         cid = get_correlation_id()

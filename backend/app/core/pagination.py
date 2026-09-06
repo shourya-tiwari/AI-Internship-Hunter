@@ -1,18 +1,17 @@
-"""Pagination helpers for list endpoints.
-
-M0 has no list endpoints yet; this establishes the shape used from M1 onward
-(API_SPEC.md section 1).
-"""
+"""Pagination, sorting, and list-response helpers (API_SPEC.md section 1)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from fastapi import Query
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.core.responses import PageMeta
+from app.core.errors import BadRequestError
+from app.core.responses import ListEnvelope, PageMeta
 
 MAX_PAGE_SIZE = 100
 
@@ -28,13 +27,32 @@ class PageParams:
         cls,
         page: int = Query(1, ge=1),
         page_size: int = Query(25, ge=1, le=MAX_PAGE_SIZE),
-        sort: str | None = Query(None, description="Field name, prefix with '-' for descending"),
+        sort: str | None = Query(
+            None, description="Field name; prefix with '-' for descending (e.g. '-created_at')"
+        ),
     ) -> PageParams:
         return cls(page=page, page_size=page_size, sort=sort)
 
     @property
     def offset(self) -> int:
         return (self.page - 1) * self.page_size
+
+
+def apply_sort[R: tuple[Any, ...]](
+    stmt: Select[R], sort: str | None, sortable: Mapping[str, Any]
+) -> Select[R]:
+    """Order ``stmt`` by ``sort`` (``"name"`` / ``"-created_at"``).
+
+    ``sortable`` maps public field names to ORM columns; anything else is a 400.
+    """
+    if not sort:
+        return stmt
+    descending = sort.startswith("-")
+    field = sort[1:] if descending else sort
+    column = sortable.get(field)
+    if column is None:
+        raise BadRequestError(f"cannot sort by '{field}'; allowed: {', '.join(sorted(sortable))}")
+    return stmt.order_by(column.desc() if descending else column.asc())
 
 
 def paginate[T](
@@ -49,3 +67,7 @@ def paginate[T](
         total=total,
         total_pages=total_pages,
     )
+
+
+def list_envelope[Item](items: list[Item], meta: PageMeta) -> ListEnvelope[Item]:
+    return ListEnvelope(data=items, meta=meta)
