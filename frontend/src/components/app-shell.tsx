@@ -1,6 +1,6 @@
 "use client";
 
-import { Briefcase, Building2, LayoutDashboard, Users } from "lucide-react";
+import { Briefcase, Building2, LayoutDashboard, Plug, Radar, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -13,6 +13,8 @@ const NAV = [
   { href: "/companies", label: "Companies", icon: Building2 },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
+  { href: "/discovery", label: "Discovery", icon: Radar },
+  { href: "/providers", label: "Providers", icon: Plug },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
