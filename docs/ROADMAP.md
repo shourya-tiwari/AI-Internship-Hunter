@@ -25,7 +25,7 @@ Status legend: ☐ not started · ◐ in progress · ☑ done. Detailed checklis
 
 ## Phase A — Foundations
 
-### M0 — Walking skeleton
+### M0 — Walking skeleton  — ✅ done (`feat/m0-walking-skeleton`)
 **Goal:** an empty but deployable system: FastAPI + Postgres + worker + Next.js + n8n all boot,
 talk to each other, and pass CI.
 
@@ -33,24 +33,33 @@ talk to each other, and pass CI.
 - Monorepo layout (`backend/`, `frontend/`, `infra/`, `docs/`).
 - FastAPI app factory, config (`pydantic-settings`), structured logging, `/health*`, problem+json
   error handler, correlation-id middleware.
-- Supabase project; SQLAlchemy + Alembic; baseline migration (extensions + `profile` + `settings`
-  + `oauth_tokens` tables); seed defaults.
-- Supabase Auth wired; `GET /me`; service-token auth dependency for n8n.
-- Celery + Redis + Beat containers; a no-op scheduled task proving the loop.
-- Next.js + Tailwind + shadcn/ui; auth login; empty dashboard shell calling `/me` and
-  `/dashboard/summary` (stub).
-- `docker-compose.yml` with all services; one n8n "ping backend" workflow exported to `infra/n8n/`.
-- CI: lint (ruff, mypy, eslint), test (pytest, vitest), build images, run migrations against a
-  throwaway Postgres.
-- `app.cli` skeleton (`python -m app.cli --help`).
+- SQLAlchemy (sync, ADR-020) + Alembic; baseline migration (extensions + `profile` + `settings`
+  + `oauth_tokens` + `gmail_sync_state` tables); seed defaults.
+- Auth: pluggable — dev static token now, Supabase JWT verifier ready (`AUTH_MODE=supabase`);
+  `GET /me`; service-token dependency for n8n.
+- Celery + Redis + Beat containers; a no-op heartbeat task proving the loop.
+- Next.js + Tailwind + hand-written shadcn-style primitives; auth login; dashboard shell calling
+  `/me` with placeholder metric cards.
+- `docker-compose.yml` with all services + bundled Postgres (ADR-021); one n8n "ping backend"
+  workflow exported to `infra/n8n/`.
+- CI: lint (ruff, mypy, import-linter, eslint), test (pytest, vitest), build images, run
+  migrations against a throwaway Postgres, export `docs/openapi.json`.
+- `app.cli` skeleton (`python -m app.cli --help`; `db upgrade`; `pipeline` stub).
 
 **Dependencies:** none.
 
+**Scope adjustments (recorded during M0)**
+- The Supabase *project* is not provisioned here; dev and CI run on local/containerized Postgres.
+  Supabase drops in via `DATABASE_URL` + `AUTH_MODE=supabase` with no code change. (ADR-021, Q2.)
+- The default `docker compose` stack is 8 services (adds bundled `db` + one-shot `migrate`); prod
+  omits `db` and runs migrations as a release step. (ADR-021.)
+
 **Completion criteria**
-- `docker compose up` → all 6 services healthy; `/health/ready` green.
-- CI passes on a PR; images build.
-- Logging in from the UI shows the empty dashboard.
-- n8n workflow hits `/health` on a 5-min cron and succeeds.
+- `docker compose up` → stack healthy; `/api/v1/health/ready` reports `ready: true`.
+- CI passes on a PR; images build. *(runs on first push of the branch)*
+- Signing in to the UI shows the placeholder dashboard.
+- n8n workflow hits `/api/v1/health` on a 5-min cron and succeeds.
+- `pytest` green (21 tests) and `ruff` / `mypy` / `lint-imports` clean, offline (no network, no n8n).
 
 ---
 

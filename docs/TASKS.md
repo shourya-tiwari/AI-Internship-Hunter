@@ -10,55 +10,55 @@ updated in the same PR as the work.
 
 ---
 
-## M0 — Walking skeleton
+## M0 — Walking skeleton  ✅ complete (branch `feat/m0-walking-skeleton`)
 
 ### DevOps
-- ☐ Create monorepo layout: `backend/`, `frontend/`, `infra/`, `docs/`, root `README.md`
-- ☐ `backend/pyproject.toml` (FastAPI, SQLAlchemy 2.0, Alembic, pydantic-settings, structlog, celery, redis, httpx, tenacity, typer)
-- ☐ Tooling config: ruff, mypy (strict), pytest, coverage, import-linter (module boundary rules)
-- ☐ `frontend/` Next.js (App Router) + TypeScript + Tailwind + shadcn/ui + TanStack Query + eslint/prettier
-- ☐ `infra/docker-compose.yml`: api, worker, beat, redis, web, n8n
-- ☐ Dockerfiles: `Dockerfile.api`, `Dockerfile.worker`, `Dockerfile.web`
-- ☐ `.env.example` for every service; secrets loaded from env only
-- ☐ CI pipeline (`.github/workflows/ci.yml`): lint → typecheck → test → build images → run migrations on throwaway Postgres → export `docs/openapi.json`
-- ☐ Pre-commit hooks (ruff, format, mypy, eslint)
+- ☑ Create monorepo layout: `backend/`, `frontend/`, `infra/`, `docs/`, root `README.md`
+- ☑ `backend/pyproject.toml` (FastAPI, SQLAlchemy 2.0, Alembic, pydantic-settings, structlog, celery, redis, httpx, tenacity, typer)
+- ☑ Tooling config: ruff (lint+format), mypy (strict), pytest+coverage, import-linter (3 boundary contracts)
+- ☑ `frontend/` Next.js (App Router) + TypeScript + Tailwind + hand-written shadcn-style primitives + TanStack Query + eslint/prettier
+- ☑ `infra/docker-compose.yml`: db, redis, migrate, api, worker, beat, web, n8n *(db bundled for local; dropped in prod — see ADR-021)*
+- ☑ Dockerfiles: `Dockerfile.api`, `Dockerfile.worker`, `Dockerfile.web`
+- ☑ `.env.example` (root + `backend/` + `frontend/`); secrets from env only
+- ☑ CI pipeline (`.github/workflows/ci.yml`): lint → typecheck → tests → migrations on throwaway Postgres → build images → export `docs/openapi.json` *(runs on first push/PR)*
+- ☑ Pre-commit hooks (`.pre-commit-config.yaml`: ruff, ruff-format, mypy, import-linter, file hygiene)
 
 ### Backend
-- ☐ App factory (`app/main.py`): middleware, CORS, exception handlers, lifespan
-- ☐ `core/config.py` — settings from env, typed
-- ☐ `core/logging.py` — structlog JSON + correlation-id contextvar + middleware
-- ☐ `core/errors.py` — domain exception base classes → `problem+json` responses
-- ☐ `core/db.py` — engine, session dependency, `Base`
-- ☐ `core/security.py` — Supabase JWT verify dependency (`owner`), service-token dependency (`service`)
-- ☐ `core/pagination.py` — list params + envelope helper
-- ☐ Routers: `GET /health`, `GET /health/ready` (DB+Redis+Gmail-token checks), `GET /me`
-- ☐ `GET/PATCH /settings`, `GET/PUT /profile`
-- ☐ `app/cli.py` — Typer entrypoint, `--help`, `pipeline` command group stub
+- ☑ App factory (`app/main.py`): correlation-id + CORS middleware, exception handlers, lifespan
+- ☑ `core/config.py` — typed env settings (pydantic-settings), `NoDecode` list parsing
+- ☑ `core/logging.py` — structlog JSON + correlation-id contextvar + pure-ASGI middleware
+- ☑ `core/errors.py` — `AppError` hierarchy → RFC 9457 `problem+json`; validation + HTTP + catch-all handlers
+- ☑ `core/db.py` — sync engine, `get_db` dependency, `session_scope`, `Base` w/ naming convention (ADR-020)
+- ☑ `core/security.py` — `require_owner` (dev token / Supabase JWT), `require_service`, `require_owner_or_service`
+- ☑ `core/pagination.py` + `core/responses.py` — list params + `{data,meta}` envelopes
+- ☑ Routers: `GET /api/v1/health`, `GET /api/v1/health/ready` (DB check; redis/gmail reported), `GET /api/v1/me`
+- ☑ `GET/PATCH /api/v1/settings`, `GET/PUT /api/v1/profile` (domains `settings`, `profile`)
+- ☑ `app/cli.py` — Typer entrypoint: `version`, `db upgrade|current`, `pipeline list|run` (stub)
 
 ### Data/DB
-- ☐ Supabase project provisioned; connection string in env
-- ☐ Alembic init + env wired to app config
-- ☐ Baseline migration: extensions (`pgcrypto`, `pg_trgm`, `citext`, `unaccent`), `profile`, `settings`, `oauth_tokens`, `gmail_sync_state`, `updated_at` trigger
-- ☐ Seed migration: empty `profile` singleton, `settings` defaults (sending caps, `default_mode=manual`, enabled providers, AI budget, prompt versions)
+- ☐ Supabase project provisioned; connection string in env *(deferred — dev/CI use local Postgres; Supabase wired when the operator creates the project, no code change)*
+- ☑ Alembic init + `env.py` wired to app config + `app.models` metadata
+- ☑ `0001_baseline`: extensions (`pgcrypto`, `pg_trgm`, `citext`, `unaccent`), `profile`, `settings`, `oauth_tokens`, `gmail_sync_state`, `set_updated_at()` + triggers — reversible
+- ☑ `0002_seed_defaults`: empty `profile` singleton, `settings` defaults (mirrors `defaults.py`; a test asserts parity)
 
 ### Automation
-- ☐ n8n container with persistent volume for workflows + credentials
-- ☐ Workflow `infra/n8n/00-ping-backend.json`: 5-min cron → `GET /health` with service token → alert on failure
-- ☐ Document n8n ⇄ backend auth (service token env var, base URL)
+- ☑ n8n container with persistent volume (`n8n-data`) for workflows + credentials
+- ☑ Workflow `infra/n8n/00-ping-backend.json`: 5-min cron → `GET /api/v1/health` → IF status==ok → NoOp / StopAndError
+- ☑ Document n8n ⇄ backend auth (service token env var, base URL) — README + ARCHITECTURE §12
 
 ### AI
-- ☐ `integrations/llm/base.py` — `LLMProvider` protocol stub (no impl yet)
+- ☑ `integrations/llm/base.py` — `LLMProvider` protocol + `LLMResult`/`LLMUsage` DTOs (no impl)
 
 ### Frontend
-- ☐ Supabase Auth login page; session provider; auth guard
-- ☐ App shell: nav (Dashboard, Companies, Queue, Conversations, Pipeline, Settings), theme
-- ☐ Dashboard page calling `/me` + `/dashboard/summary` (stub data)
-- ☐ API client with auth header + problem+json error parsing
+- ☑ Login page (Supabase password *or* dev-token) + `AuthProvider` session context + auth guard in `AppShell`
+- ☑ App shell: sidebar nav (Dashboard, Companies, Queue, Conversations, Pipeline, Settings), light/dark tokens
+- ☑ Dashboard page calling `/api/v1/me` + placeholder metric cards (real aggregates in M10)
+- ☑ API client (`lib/api.ts`) with bearer header + `problem+json` → `ApiError` parsing
 
 ### Docs
-- ☐ Root `README.md`: what it is, quickstart (`docker compose up`), links to `docs/*`
-- ☐ Update `CLAUDE.md` with real commands once they exist
-- ☐ `DECISIONS.md` ADRs 001–019 recorded (initial set)
+- ☑ Root `README.md`: what it is, quickstart, links to `docs/*`
+- ☑ Update `CLAUDE.md` with real commands
+- ☑ `DECISIONS.md` ADRs 001–019 recorded; **added ADR-020 (sync SQLAlchemy), ADR-021 (bundled Postgres in compose)**
 
 ---
 

@@ -418,19 +418,22 @@ Celery: history.list → new message on known thread → upsert thread + inbound
 ## 13. Deployment
 
 ```
-docker compose:
+infra/docker-compose.yml:
   api       (FastAPI / uvicorn)
   worker    (Celery)
   beat      (Celery Beat)
   redis
-  web       (Next.js)
+  web       (Next.js, standalone build)
   n8n       (orchestrator; own volume for workflows + credentials)
-  # Postgres is Supabase (managed, external)
+  db        (postgres:16) ....... local / self-hosted only  [ADR-021]
+  migrate   (one-shot: `app.cli db upgrade`, then exits) ... local / self-hosted only
 ```
 
-Environments: local (compose, all fakes optional), staging, prod (Railway or a VPS running the
-same compose file). Alembic migrations run as a release step. n8n workflows are version-controlled
-as exported JSON in `infra/n8n/` and imported on deploy.
+Production: the `db` and `migrate` services are omitted; `DATABASE_URL` points at Supabase and
+Alembic runs as a release step. Everything else deploys unchanged.
+
+Environments: local (compose, all integrations fakeable), staging, prod (Railway or a VPS).
+n8n workflows are version-controlled as exported JSON in `infra/n8n/` and imported on deploy.
 
 ---
 

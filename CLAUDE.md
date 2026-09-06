@@ -4,10 +4,32 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-This repo is **pre-implementation**. It contains only planning docs — no application code, build
-system, tests, or dependency manifests yet. When adding the first code (Milestone M0), also add
-the tooling (manifests, lint/test config, Docker, CI) and replace this section with the real
-build/lint/test/run commands.
+**Milestone M0 (walking skeleton) is complete** on branch `feat/m0-walking-skeleton`. The backend
+(FastAPI + Celery), a minimal Next.js frontend, Docker Compose, and CI exist. No product features
+yet — M1 (companies/contacts/jobs) is next. Track progress in `docs/TASKS.md`.
+
+## Commands
+
+Backend (`cd backend`, venv active, local Postgres + Redis running):
+
+| Task | Command |
+|---|---|
+| Install | `pip install -e ".[dev]"` |
+| Run API | `uvicorn app.main:app --reload` → http://localhost:8000/api/v1/docs |
+| Worker / Beat | `celery -A app.workers.celery_app.celery_app worker -l info` / `... beat -l info` |
+| Migrate | `python -m app.cli db upgrade` |
+| CLI | `python -m app.cli --help` |
+| Lint + format | `ruff check . && ruff format --check .` |
+| Types | `mypy .` |
+| Module boundaries | `lint-imports` |
+| Tests | `pytest` (needs `TEST_DATABASE_URL`, or `DATABASE_URL` + `_test` suffix) |
+| Single test | `pytest tests/test_settings.py::test_patch_settings_persists` |
+
+Frontend (`cd frontend`): `npm install`, `npm run dev` / `lint` / `typecheck` / `test` / `build`.
+
+Full stack: `docker compose -f infra/docker-compose.yml up --build` (bundled Postgres; 8 services).
+
+All checks also run in `.github/workflows/ci.yml`. Tests are hermetic — no network, no n8n.
 
 ## Documentation map — read before working
 
