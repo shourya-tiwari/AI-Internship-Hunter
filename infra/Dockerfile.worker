@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+# Celery worker + beat image. Same code as the API, different entrypoint.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+COPY backend/ ./
+RUN pip install --upgrade pip && pip install -e "."
+
+RUN useradd --create-home --uid 1000 appuser && chown -R appuser /app
+USER appuser
+
+# Overridden by docker-compose for the beat service.
+CMD ["celery", "-A", "app.workers.celery_app.celery_app", "worker", "--loglevel=info"]

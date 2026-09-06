@@ -1,0 +1,87 @@
+{
+  "name": "00 - Ping backend",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "minutes", "minutesInterval": 5 }
+          ]
+        }
+      },
+      "id": "b1a1e001-0000-4000-8000-000000000001",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/health",
+        "options": { "timeout": 5000 }
+      },
+      "id": "b1a1e001-0000-4000-8000-000000000002",
+      "name": "GET /api/v1/health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "b1a1e001-0000-4000-8000-000000000003",
+      "name": "status == ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {},
+      "id": "b1a1e001-0000-4000-8000-000000000004",
+      "name": "Healthy",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [960, 200]
+    },
+    {
+      "parameters": {
+        "errorMessage": "Backend health check did not return status=ok"
+      },
+      "id": "b1a1e001-0000-4000-8000-000000000005",
+      "name": "Backend unhealthy",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [960, 400]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [[{ "node": "GET /api/v1/health", "type": "main", "index": 0 }]]
+    },
+    "GET /api/v1/health": {
+      "main": [[{ "node": "status == ok?", "type": "main", "index": 0 }]]
+    },
+    "status == ok?": {
+      "main": [
+        [{ "node": "Healthy", "type": "main", "index": 0 }],
+        [{ "node": "Backend unhealthy", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "pinData": {},
+  "tags": ["infra", "m0"]
+}
