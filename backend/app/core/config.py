@@ -1,0 +1,101 @@
+"""Application configuration.
+
+This holds *environment* configuration only - connection strings, secrets, and
+deploy-time flags. Runtime *behaviour* knobs (send caps, enabled providers, prompt
+versions, ...) live in the ``settings`` database table instead, so they can be changed
+from the UI without a redeploy. See DECISIONS.md ADR-007 and DATABASE.md section 7.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Annotated, Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+Environment = Literal["local", "ci", "staging", "production"]
+AuthMode = Literal["dev", "supabase"]
+
+
+class Settings(BaseSettings):
+    """Environment-driven configuration, loaded once and cached."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # -- General ---------------------------------------------------------------
+    environment: Environment = "local"
+    debug: bool = False
+    api_v1_prefix: str = "/api/v1"
+    project_name: str = "AI Internship Hunter"
+
+    # -- Database -----------------------------------------------------------------
+    # SQLAlchemy 2.0 URL using the psycopg (v3) driver.
+    database_url: str = "postgresql+psycopg://aih:aih@localhost:5432/aih"
+    # Used by the test-suite; falls back to ``database_url`` with a ``_test`` suffix.
+    test_database_url: str | None = None
+    db_echo: bool = False
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
+
+    # -- Redis / Celery ---------------------------------------------------------
+    redis_url: str = "redis://localhost:6379/0"
+
+    # -- Auth -----------------------------------------------------------------------
+    auth_mode: AuthMode = "dev"
+    # ``dev`` mode: this static bearer token authenticates the owner.
+    dev_owner_token: str = "dev-owner-token"
+    # Shared secret presented by n8n (and other trusted automation) on pipeline calls.
+    service_token: str = "dev-service-token"
+    owner_email: str | None = None
+
+    # -- Supabase (only required when auth_mode == "supabase") --------------------
+    supabase_url: str | None = None
+    supabase_jwt_secret: str | None = None
+    supabase_jwt_aud: str = "authenticated"
+
+    # -- Observability ------------------------------------------------------------
+    log_level: str = "INFO"
+    log_json: bool = True
+
+    # -- Health / readiness -----------------------------------------------------
+    # Which dependencies must be healthy for ``/health/ready`` to report ready.
+    # M0 only hard-requires the database; M11 tightens this (ROADMAP.md).
+    readiness_checks: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["database"])
+
+    # -- CORS -------------------------------------------------------------------
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:3000"]
+    )
+
+    @field_validator("cors_origins", "readiness_checks", mode="before")
+    @classmethod
+    def _split_csv(cls, value: object) -> object:
+        """Allow comma-separated strings in env vars (``a,b,c``) as well as JSON lists."""
+        if isinstance(value, str) and not value.strip().startswith("["):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @property
+    def effective_test_database_url(self) -> str:
+        if self.test_database_url:
+            return self.test_database_url
+        if "?" in self.database_url:
+            base, _, query = self.database_url.partition("?")
+            return f"{base}_test?{query}"
+        return f"{self.database_url}_test"
+
+    @property
+    def is_supabase_auth(self) -> bool:
+        return self.auth_mode == "supabase"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return the cached :class:`Settings` instance."""
+    return Settings()

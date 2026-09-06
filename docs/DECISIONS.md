@@ -425,6 +425,58 @@ are forbidden (enforced in review).
 
 ---
 
+## ADR-020 — Synchronous SQLAlchemy, not async
+
+**Status:** Accepted (M0)
+
+**Context.** ARCHITECTURE.md named "SQLAlchemy 2.0 + Alembic" without specifying the driver
+model. The same models and sessions are used by three runtimes: the FastAPI API, the `app.cli`
+CLI, and Celery tasks.
+
+**Decision.** Use **synchronous** SQLAlchemy 2.0 with the `psycopg` (v3) driver. FastAPI runs sync
+path operations in a threadpool; Celery is sync natively; the CLI is sync. One `SessionLocal`,
+one `get_db` dependency, one `session_scope` context manager.
+
+**Rationale.** Async SQLAlchemy would force an async Celery integration (awkward, immature) or a
+second sync session stack — i.e. two ways to talk to the DB. The workload is not
+connection-bound at this scale; the simplicity and single mental model win. Migrating to async
+later is possible but unlikely to be needed.
+
+**Alternatives.** Async SQLAlchemy + asyncpg (rejected: Celery friction, dual stacks); an async
+task runner like `arq` instead of Celery to keep everything async (rejected: ADR-007 already
+chose Celery for maturity/tooling).
+
+**Consequences.** Long DB calls consume a threadpool worker; keep the pool sized accordingly.
+No `await session.execute(...)` — reviewers watch for accidental async DB patterns.
+
+---
+
+## ADR-021 — Compose bundles Postgres for local/self-hosted; production drops it for Supabase
+
+**Status:** Accepted (M0)
+
+**Context.** ARCHITECTURE.md §13 lists the compose services as api/worker/beat/redis/web/n8n and
+notes "Postgres is Supabase (managed, external)". But the repo must be runnable by the operator
+(and in CI) without a Supabase account, and hermetic tests need a real Postgres.
+
+**Decision.** `infra/docker-compose.yml` includes a `db` (postgres:16) service and a one-shot
+`migrate` service, in addition to the six. For production the `db` service is omitted (not
+deployed) and `DATABASE_URL` points at Supabase; every other service is unchanged. CI uses its
+own `postgres` service container, not compose.
+
+**Rationale.** Batteries-included local DX and a Supabase-free test path, without diverging the
+application code or the production topology.
+
+**Alternatives.** A separate `docker-compose.local.yml` overlay (rejected for M0: more files, and
+the common case is local); require Supabase for all environments (rejected: friction, offline
+dev impossible).
+
+**Consequences.** The documented default `docker compose up` starts 8 services, not 6. Production
+deploy docs must explicitly exclude `db` and `migrate`-as-service (migrations run as a release
+step). Noted in ROADMAP M0 and ARCHITECTURE §13.
+
+---
+
 ## Open questions (to resolve before the dependent milestone)
 
 | # | Question | Blocks | Leaning |
