@@ -62,36 +62,45 @@ updated in the same PR as the work.
 
 ---
 
-## M1 — Companies, contacts, jobs (manual)
+## M1 — Companies, contacts, jobs (manual)  ✅ complete (branch `feat/m1-manual-data-foundation`)
+
+Scope trimmed per **ADR-022**: `applications` + pipeline board, the company scoring rubric,
+and the event bus are deferred (no data / no consumer yet).
 
 ### Data/DB
-- ☐ Migration: `companies`, `company_sources`, `jobs`, `contacts`, `suppression_list`, `applications`, `application_stage_history`
-- ☐ Enums: `company_priority`, `company_status`, `role_category`, `application_stage`
-- ☐ Indexes per `DATABASE.md` (partial uniques, trigram, gin)
+- ☑ Migration `0003_m1_core_entities`: `companies`, `company_sources`, `jobs`, `contacts`, `suppression_list`
+- ☑ Enums: `company_priority`, `company_status`, `role_category`, `email_status` (native PG)
+- ☑ Indexes per `DATABASE.md` (partial uniques, `pg_trgm` + array GIN); `immutable_unaccent()` wrapper
+- ☑ Migration reversible; verified up/down; `alembic check` reports no drift
+- ⊘ `applications`, `application_stage_history` → deferred (ADR-022)
 
 ### Backend
-- ☐ `domains/companies`: model, schema, repository, service, router (list/filter/sort/paginate, get, create, patch, soft-delete)
-- ☐ `domains/jobs`: model, repository, service, router (list/filter, get)
-- ☐ `domains/contacts`: model, schema, repository, service, router (CRUD, hard-delete + suppress)
-- ☐ `domains/applications`: model, service, router (list, get, patch stage → history), board grouping
-- ☐ **`core/dedup.py`**: domain normalization (publicsuffix), name fuzzy match, linkedin-url match, contact match; `find_duplicate()` + `merge()` 
-- ☐ `domains/companies/scoring.py`: deterministic rubric → `discovery_score` + `priority`; weights from `settings`
-- ☐ Role classifier: title string → `role_category` + `seniority` + `is_decision_maker`
-- ☐ Event bus scaffold (`core/events.py`) — publish/subscribe, in-process
+- ☑ `domains/companies`: model, schema, repository, service, router (list/filter/sort/paginate, get, create, patch, soft-delete, + optional domain suppression)
+- ☑ `domains/jobs`: model, schema, repository, service, router (full CRUD, dedup on URL / ATS id)
+- ☑ `domains/contacts`: model, schema, repository, service, router (CRUD, GDPR hard-delete + optional email suppress)
+- ☑ `domains/suppression`: shared model + service (record-only in M1)
+- ☑ **`core/dedup.py`**: `normalize_domain` (tldextract, offline), `normalize_linkedin_url`, `slugify`, `normalize_name_key`, model-agnostic `DuplicateMatcher`; per-domain `find_duplicate()`
+- ☑ Role classifier: title → `role_category` + `seniority` + `is_decision_maker` (rules)
+- ☑ Job classifier: title/description → `is_internship` + `is_early_career` (rules)
+- ☑ `core/pagination.apply_sort` (sortable allow-list) + `list_envelope`
+- ⊘ `domains/companies/scoring.py` → deferred to M2 (ADR-022)
+- ⊘ `core/events.py` → deferred until first consumer (ADR-022)
+- ⊘ merge() for duplicates → deferred (no UI need yet; 409 + `existing_id` is enough)
 
 ### Frontend
-- ☐ Companies list: table, filters (status/priority/ai_domain/has_internships), search, sort, pagination
-- ☐ Company detail: header + tabs (Overview, Jobs, Contacts, Research [stub], Conversations [stub])
-- ☐ "Add company" form → dedup feedback
-- ☐ "Add contact" form on company detail
-- ☐ Pipeline board (read-only, grouped by `applications.stage`)
+- ☑ Companies list: table, filters (status/priority/ai_domain), search, sort, pagination, create/edit/delete
+- ☑ Company detail: header + tabs (Overview, Jobs, Contacts) with inline add
+- ☑ Contacts + Jobs list pages: table, filters, search, pagination, create/edit/delete
+- ☑ Create/edit dialog maps server `422` field errors back to inputs; `409` shows the conflict message
+- ☑ Dashboard shows live Companies / Contacts / Jobs / Internships counts
+- ⊘ Pipeline board → deferred with `applications` (ADR-022)
 
 ### AI
-- ☐ (optional) cheap LLM assist for role classification when rules are ambiguous — behind a flag
+- ⊘ LLM assist for classification — dropped for M1 (rules are sufficient)
 
 ### Docs
-- ☐ `TASKS.md` / `ARCHITECTURE.md` / `DATABASE.md` / `API_SPEC.md` updated
-- ☐ ADR if scoring rubric or dedup strategy deviates from plan
+- ☑ `TASKS.md`, `ROADMAP.md`, `API_SPEC.md`, `DATABASE.md`, `DECISIONS.md` (ADR-022), `CHANGELOG.md` updated
+- ☑ `docs/openapi.json` regenerated (13 paths)
 
 ---
 

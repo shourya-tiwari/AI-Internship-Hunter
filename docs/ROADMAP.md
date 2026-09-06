@@ -65,28 +65,37 @@ talk to each other, and pass CI.
 
 ## Phase B — Data core
 
-### M1 — Companies, contacts, jobs (manual)
+### M1 — Companies, contacts, jobs (manual)  — ✅ done (`feat/m1-manual-data-foundation`)
 **Goal:** full CRUD + manual entry + deduplication for the core entities, visible in the UI.
 
 **Scope**
-- Models/migrations: `companies`, `company_sources`, `jobs`, `contacts`, `suppression_list`,
-  `applications` (+ `application_stage_history`).
-- Repositories + services + routers for companies/jobs/contacts (list/filter/paginate, get,
-  create, patch, soft-delete).
-- **Dedup service**: domain normalization (publicsuffix), fuzzy name match (pg_trgm), LinkedIn-URL
-  match, contact name+company match. Reusable by discovery later.
-- Company scoring rubric (deterministic) + `priority` assignment.
-- UI: companies list (filters, sort), company detail (tabs: overview / jobs / contacts /
-  research-stub / threads-stub), manual "add company" and "add contact" forms.
-- `applications` auto-created when a company reaches `ready`; pipeline board (read-only).
+- Models/migrations: `companies`, `company_sources`, `jobs`, `contacts`, `suppression_list`
+  (migration `0003_m1_core_entities`).
+- Repositories + services + routers for companies/jobs/contacts (list/filter/sort/paginate, get,
+  create, patch, delete).
+- **Dedup service** (`core/dedup`): domain normalization (tldextract, offline), fuzzy name match
+  (pg_trgm), LinkedIn-URL match, contact name+company match, model-agnostic `DuplicateMatcher`.
+  Reusable by discovery (M2).
+- Deterministic role classification (contacts) and internship / early-career classification (jobs).
+- UI: companies / contacts / jobs list pages (filters, search, sort, pagination, CRUD dialogs);
+  company detail with Overview / Jobs / Contacts tabs; live dashboard counts.
 
 **Dependencies:** M0.
 
+**Scope adjustments (recorded during M1 — ADR-022)**
+- `applications` + `application_stage_history` + pipeline board → deferred (no data until M5+).
+- Company scoring rubric → deferred to M2 (`discovery_score` column exists).
+- `core/events.py` event bus → deferred until its first consumer.
+- `company_sources` and `suppression_list` tables brought forward (cheap, needed soon).
+
 **Completion criteria**
-- Add a company by hand → appears in list; adding a near-duplicate is detected and merged/blocked.
-- Add contacts to a company; role auto-classified into `role_category`.
-- Filter companies by `ai_domain` / `priority` / `has_internships`.
-- Unit tests for dedup edge cases (subdomains, `www`, trailing slash, casing, accented names).
+- ☑ Add a company by hand → appears in list; a near-duplicate (same domain / LinkedIn / fuzzy
+  name) returns `409` with the existing id.
+- ☑ Add contacts to a company; role auto-classified into `role_category` + `is_decision_maker`.
+- ☑ Filter companies by `ai_domain` / `priority` / `status`; jobs by `is_internship`; sort +
+  paginate all three.
+- ☑ Unit tests for dedup edge cases (subdomains, `www`, trailing slash, port, casing, `co.uk`,
+  accented names); 114 backend tests pass; ruff / mypy --strict / import-linter clean.
 
 ---
 

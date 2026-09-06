@@ -116,53 +116,70 @@ Legend: 🔒 owner · ⚙️ service · 🌐 webhook
 
 ### 4.2 Companies
 
+Status legend: **[M1]** implemented · **[M3+]** planned.
+
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/companies` | 🔒 filters: `status`, `priority`, `ai_domain`, `has_internships`, `hiring_status`, `q` (name search), `in_cooldown`, `created_after` |
-| POST | `/companies` | 🔒 manual add `{ name, website?, careers_url?, linkedin_url?, priority? }` → triggers dedup + queues discovery enrich |
-| GET | `/companies/{id}` | 🔒 includes latest research summary, counts (jobs, contacts), application stage |
-| PATCH | `/companies/{id}` | 🔒 `{ priority?, status?, notes?, cooldown_until?, queue_paused? }` |
-| DELETE | `/companies/{id}` | 🔒 soft delete + suppress domain (optional `?suppress=true`) |
-| GET | `/companies/{id}/jobs` | 🔒 |
-| GET | `/companies/{id}/contacts` | 🔒 |
-| GET | `/companies/{id}/research` | 🔒 current research; `?version=` for history |
-| POST | `/companies/{id}/research` | 🔒/⚙️ trigger (re)research; `409` if fresh unless `?force=true` |
-| POST | `/companies/{id}/contacts:discover` | 🔒/⚙️ run contact discovery for this company |
-| GET | `/companies/{id}/threads` | 🔒 conversations |
+| GET | `/companies` | 🔒 **[M1]** filters: `status`, `priority`, `ai_domain`, `hiring_status`, `has_internships`, `in_cooldown`, `created_after`, `q` (name / domain); `sort` (`name`, `-created_at`, `-discovery_score`, …); `page`, `page_size` |
+| POST | `/companies` | 🔒 **[M1]** manual add (see body below). Runs dedup → `409` + `existing_id` on a match. `source_key` defaults to `"manual"` and a `company_sources` row is written. |
+| GET | `/companies/{id}` | 🔒 **[M1]** full record + `counts` `{jobs, internships, contacts, contacts_with_email}` |
+| PATCH | `/companies/{id}` | 🔒 **[M1]** any writable field (unknown keys → `422`); `{ priority?, status?, notes?, cooldown_until?, queue_paused?, ai_domains?, … }` |
+| DELETE | `/companies/{id}` | 🔒 **[M1]** soft delete; `?suppress=true` also blocks the domain |
+| GET | `/companies/{id}/jobs` | 🔒 **[M1]** (served by the jobs router) |
+| GET | `/companies/{id}/contacts` | 🔒 **[M1]** (served by the contacts router) |
+| GET | `/companies/{id}/research` | 🔒 **[M3]** current research; `?version=` for history |
+| POST | `/companies/{id}/research` | 🔒/⚙️ **[M3]** trigger (re)research; `409` if fresh unless `?force=true` |
+| POST | `/companies/{id}/contacts:discover` | 🔒/⚙️ **[M4]** run contact discovery for this company |
+| GET | `/companies/{id}/threads` | 🔒 **[M8]** conversations |
 
-**Company (list item) shape**
+**`POST /companies` body** (all optional except `name`): `name`, `website`, `careers_url`,
+`linkedin_url`, `domain` (overrides the domain derived from `website`), `location`, `hq_country`
+(ISO-2), `size_bucket`, `funding_stage`, `ai_domains[]` (controlled vocab), `hiring_status`,
+`has_internships`, `priority`, `status`, `notes`, `source_key`.
+
+**Company (read) shape** (M1)
 
 ```json
 {
   "id": "…", "name": "Acme AI", "slug": "acme-ai", "domain": "acme.ai",
-  "website": "https://acme.ai", "careers_url": "https://acme.ai/careers",
-  "location": "Bangalore, IN", "size_bucket": "11-50", "funding_stage": "seed",
-  "ai_domains": ["llm", "rag"], "hiring_status": "actively-hiring", "has_internships": true,
-  "discovery_score": 82.5, "priority": "high", "status": "researched",
-  "cooldown_until": null, "queue_paused": false,
+  "website": "https://acme.ai", "careers_url": null, "linkedin_url": null,
+  "location": "Bangalore, IN", "hq_country": "IN", "size_bucket": "11-50",
+  "funding_stage": "seed", "ai_domains": ["llm", "rag"], "hiring_status": "actively-hiring",
+  "has_internships": true, "discovery_score": null, "priority": "high", "status": "researched",
+  "cooldown_until": null, "queue_paused": false, "first_source_key": "manual", "notes": null,
   "counts": { "jobs": 3, "internships": 1, "contacts": 4, "contacts_with_email": 2 },
-  "application_stage": "queued",
   "created_at": "2026-09-01T09:03:00Z", "updated_at": "2026-09-05T09:10:00Z"
 }
+```
+
+**Duplicate on create** → `409`:
+
+```json
+{ "type": "https://errors.aih.local/conflict", "title": "Conflicting request", "status": 409,
+  "detail": "a company matching 'Acme AI' already exists",
+  "existing_id": "…", "resource": "company", "instance": "/api/v1/companies" }
 ```
 
 ### 4.3 Jobs
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/jobs` | 🔒 filters: `is_internship`, `is_early_career`, `status`, `company_id`, `posted_after`, `q` |
-| GET | `/jobs/{id}` | 🔒 |
+| GET | `/jobs` | 🔒 **[M1]** filters: `company_id`, `is_internship`, `is_early_career`, `status`, `employment_type`, `posted_after`, `q` (title); `sort` (`title`, `-posted_at`, `-discovered_at`, …); paginate |
+| POST | `/jobs` | 🔒 **[M1]** `{ company_id, title, url, location?, employment_type?, is_remote?, is_internship?, is_early_career?, description?, posted_at?, status?, ats_provider?, ats_job_id? }`. Dedup on `url` and `(ats_provider, ats_job_id)` → `409` + `existing_id`. `is_internship`/`is_early_career` are classified from the title+description when omitted. |
+| GET | `/jobs/{id}` | 🔒 **[M1]** |
+| PATCH | `/jobs/{id}` | 🔒 **[M1]** any writable field |
+| DELETE | `/jobs/{id}` | 🔒 **[M1]** hard delete |
 
 ### 4.4 Contacts
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/contacts` | 🔒 filters: `company_id`, `role_category`, `email_status`, `is_decision_maker`, `q` |
-| POST | `/contacts` | 🔒 manual add `{ company_id, full_name, role_title?, linkedin_url?, email? }` |
-| GET | `/contacts/{id}` | 🔒 |
-| PATCH | `/contacts/{id}` | 🔒 `{ role_title?, role_category?, email?, email_status?, notes? }` |
-| DELETE | `/contacts/{id}` | 🔒 hard erasure (GDPR) + add email to suppression; `204` |
-| POST | `/contacts/{id}/verify-email` | 🔒 run verification adapter, update `email_status` |
+| GET | `/contacts` | 🔒 **[M1]** filters: `company_id`, `role_category`, `email_status`, `is_decision_maker`, `has_email`, `q` (name); `sort` (`full_name`, `-created_at`, …); paginate |
+| POST | `/contacts` | 🔒 **[M1]** `{ company_id, full_name, role_title?, role_category?, seniority?, linkedin_url?, github_url?, email?, email_status?, notes? }`. `role_category` + `seniority` + `is_decision_maker` are classified from `role_title` when omitted. Unknown `company_id` → `422`; duplicate (LinkedIn / email / same name at company) → `409` + `existing_id`. |
+| GET | `/contacts/{id}` | 🔒 **[M1]** |
+| PATCH | `/contacts/{id}` | 🔒 **[M1]** any writable field; changing `role_category` recomputes `is_decision_maker` |
+| DELETE | `/contacts/{id}` | 🔒 **[M1]** hard erasure (GDPR); `?suppress=true` also blocks the email; `204` |
+| POST | `/contacts/{id}/verify-email` | 🔒 **[M4]** run verification adapter, update `email_status` |
 
 ### 4.5 Outreach messages (content)
 
@@ -226,7 +243,10 @@ Legend: 🔒 owner · ⚙️ service · 🌐 webhook
 | POST | `/threads/{id}/resume-queue` | 🔒 after a reply pause: move that company's `waiting_cooldown(reply_pause)` rows back to `scheduled` |
 | POST | `/threads/{id}/cancel-queue` | 🔒 cancel that company's remaining queued outreach |
 
-### 4.8 Applications (pipeline board)
+### 4.8 Applications (pipeline board) — **deferred (ADR-022)**
+
+Not built in M1. The `applications` table and these endpoints land in a later milestone
+(earliest M5) once outreach produces data to track.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -338,8 +358,8 @@ is authoritative once code exists.
 
 | Milestone | Endpoints introduced |
 |---|---|
-| M0 Foundations | `/health*`, `/me`, `/settings`, `/profile` |
-| M1 Data core | `/companies*`, `/jobs*`, `/contacts*` (CRUD + manual add) |
+| M0 Foundations ✅ | `/health*`, `/me`, `/settings`, `/profile` |
+| M1 Data core ✅ | `/companies*` (+ `/{id}/jobs`, `/{id}/contacts`), `/jobs*`, `/contacts*` — full CRUD, search, filter, sort, paginate, dedup. `/applications*` deferred (ADR-022). |
 | M2 Discovery | `/pipeline/stages/discovery:run`, `/pipeline/runs*`, `/pipeline/providers*` |
 | M3 Research | `/companies/{id}/research`, `/pipeline/stages/research:run`, `/analytics/ai-spend` |
 | M4 Contacts | `/companies/{id}/contacts:discover`, `/contacts/{id}/verify-email` |

@@ -153,7 +153,10 @@ Every place a company/job was observed. Preserves provenance and powers "seen ag
 
 **Indexes**
 - `unique (linkedin_url) where linkedin_url is not null and deleted_at is null`
-- `unique (company_id, lower(unaccent(full_name))) where deleted_at is null` — same-name dedupe
+- `unique (company_id, lower(immutable_unaccent(full_name))) where deleted_at is null` — same-name
+  dedupe. `unaccent()` is not `IMMUTABLE`, so migration `0003` adds an `immutable_unaccent(text)`
+  SQL wrapper for use in the index; the service also collapses internal whitespace in `full_name`
+  on write so the index behaves predictably.
 - `unique (email) where email is not null and deleted_at is null`
 - `index (company_id, role_category)`
 - `index (email_status)`
@@ -358,6 +361,10 @@ any non-terminal → cancelled (user) | waiting_cooldown (reply_pause on sibling
 
 ## 6. Application lifecycle
 
+> **Not yet implemented (ADR-022).** `applications` and `application_stage_history` are deferred
+> to a later milestone (earliest M5) — the lifecycle has no data until outreach exists. The design
+> below is unchanged and stands as the plan.
+
 ### `applications`
 
 One row per company you are pursuing (created when a company first enters outreach).
@@ -535,7 +542,15 @@ row per provider.
 ## 10. Migration & seeding
 
 - Alembic, one migration per logical change; `alembic upgrade head` in the release step.
-- Baseline migration creates extensions, enums, tables, indexes.
-- Seed migration inserts: `profile` singleton (empty), `settings` defaults, `resumes` `general`
-  placeholder, default enabled providers (`greenhouse,lever,ashby,yc`).
 - Every migration must be reversible or explicitly marked irreversible with a comment.
+
+**History**
+
+| Revision | Contents |
+|---|---|
+| `0001_baseline` | extensions (`pgcrypto`, `pg_trgm`, `citext`, `unaccent`); `profile`, `settings`, `oauth_tokens`, `gmail_sync_state`; `set_updated_at()` trigger |
+| `0002_seed_defaults` | empty `profile` singleton; `settings` defaults (send caps, `default_mode=manual`, enabled providers, AI budget) |
+| `0003_m1_core_entities` | enums `company_priority` / `company_status` / `role_category` / `email_status`; `immutable_unaccent()` helper; `companies`, `company_sources`, `contacts`, `jobs`, `suppression_list` with all indexes; `updated_at` triggers |
+
+Not yet created: `resumes`, `company_research*`, `outreach_messages`, `email_queue`, `threads`,
+`applications`, `pipeline_runs`, `llm_calls`, `notifications`, reports — added by their milestones.
