@@ -1,0 +1,66 @@
+"""Default runtime settings.
+
+This dict is the canonical set of behaviour knobs and their safe defaults. The seed
+migration (``0002_seed_defaults``) inserts the same values into the ``settings``
+table; :func:`app.domains.settings.service.get_settings_map` merges DB overrides on
+top of this so the application is sane even before seeding.
+
+When you add or change a key here, add a matching change to the seed migration.
+Keys are dotted; the API groups them by their first segment (API_SPEC.md section 4.10).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    # -- Outreach / sending (ADR-013) -----------------------------------------
+    "sending.default_mode": "manual",
+    "sending.daily_cap": 20,
+    "sending.hourly_cap": 5,
+    "sending.per_company_cooldown_days": 7,
+    "sending.window": {"start": "09:00", "end": "18:00", "timezone": "Asia/Kolkata"},
+    "sending.min_gap_seconds": 900,
+    "sending.max_gap_seconds": 7200,
+    "sending.warmup": {"enabled": True, "start_cap": 5, "step": 5, "every_days": 2},
+    "sending.global_paused": False,
+    "sending.bounce_rate_pause_threshold": 0.08,
+    # -- Follow-ups ---------------------------------------------------------------
+    "followups.enabled": True,
+    "followups.max": 2,
+    "followups.gap_days_1": 3,
+    "followups.gap_days_2": 5,
+    # -- Discovery providers (ADR-008 / ADR-011) -----------------------------
+    "providers.enabled": ["greenhouse", "lever", "ashby", "yc"],
+    "providers.config": {},
+    # -- AI (ADR-010) -----------------------------------------------------------
+    "ai.monthly_budget_usd": 20,
+    "ai.personalization_threshold": 70,
+    "ai.prompt_versions": {},
+    "ai.model_routing": {
+        "research": "openai:gpt-4o",
+        "score": "openai:gpt-4o-mini",
+        "classify": "openai:gpt-4o-mini",
+    },
+    # -- Company scoring rubric weights (0-1) --------------------------------
+    "scoring.weights": {
+        "ai_domain_match": 0.30,
+        "has_internship_role": 0.25,
+        "hiring_recency": 0.15,
+        "small_team": 0.10,
+        "stack_match": 0.10,
+        "location_fit": 0.10,
+    },
+    # -- Notifications ----------------------------------------------------------
+    "notifications.routes": {},
+}
+
+# Prefixes that a settings key must start with to be accepted by PATCH /settings.
+KNOWN_PREFIXES: tuple[str, ...] = (
+    "sending.",
+    "followups.",
+    "providers.",
+    "ai.",
+    "scoring.",
+    "notifications.",
+)
