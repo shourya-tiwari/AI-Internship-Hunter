@@ -13,6 +13,8 @@ Usage::
 
 from __future__ import annotations
 
+import json
+
 import typer
 
 from app import __version__
@@ -51,25 +53,42 @@ def db_current() -> None:
     command.current(Config("alembic.ini"))
 
 
-_REGISTERED_STAGES: dict[str, object] = {}  # populated from M2
+_STAGES = ("discovery",)
 
 
 @pipeline_app.command("list")
 def pipeline_list() -> None:
-    """List registered pipeline stages."""
-    if not _REGISTERED_STAGES:
-        typer.echo("No pipeline stages registered yet (added from milestone M2).")
-        return
-    for name in sorted(_REGISTERED_STAGES):
+    """List runnable pipeline stages."""
+    for name in _STAGES:
         typer.echo(name)
 
 
 @pipeline_app.command("run")
-def pipeline_run(stage: str) -> None:
-    """Run a single pipeline STAGE."""
-    if stage not in _REGISTERED_STAGES:
-        typer.secho(f"stage '{stage}' is not available yet", fg=typer.colors.RED, err=True)
+def pipeline_run(
+    stage: str,
+    providers: str = typer.Option("", help="Comma-separated provider keys (default: all enabled)"),
+) -> None:
+    """Run a pipeline STAGE synchronously (no Celery)."""
+    if stage != "discovery":
+        typer.secho(
+            f"stage '{stage}' is not available (M2: discovery)", fg=typer.colors.RED, err=True
+        )
         raise typer.Exit(code=2)
+
+    from app.core.db import session_scope
+    from app.integrations import sources  # noqa: F401  (registers providers)
+    from app.pipelines.discovery import DISCOVERY_KIND, run_discovery_sync
+    from app.pipelines.models import RunTrigger
+    from app.pipelines.repository import PipelineRunRepository
+
+    keys = [k.strip() for k in providers.split(",") if k.strip()] or None
+    with session_scope() as session:
+        run = PipelineRunRepository(session).create(
+            kind=DISCOVERY_KIND, trigger=RunTrigger.CLI.value, correlation_id=None
+        )
+        session.commit()
+        stats = run_discovery_sync(session, run, provider_keys=keys)
+    typer.echo(json.dumps({"run_id": str(run.id), **stats}, indent=2, default=str))
 
 
 if __name__ == "__main__":
