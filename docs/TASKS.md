@@ -104,42 +104,43 @@ and the event bus are deferred (no data / no consumer yet).
 
 ---
 
-## M2 — Discovery provider framework + core providers
+## M2 — Discovery provider framework + core providers  ✅ complete (`feat/m2-discovery-framework`)
 
 ### Backend
-- ☐ `integrations/sources/base.py`: `SourceProvider` protocol, `RawCompany`/`RawJob`/`RawContact` DTOs, `DiscoveryContext`
-- ☐ `integrations/sources/registry.py`: key→provider, enabled set + config from `settings`
-- ☐ `core/http.py`: polite async client (per-host rate limit, backoff, retry, robots.txt, ETag/conditional GET, UA)
-- ☐ Provider `greenhouse` (+ contract test + fixture)
-- ☐ Provider `lever` (+ contract test + fixture)
-- ☐ Provider `ashby` (+ contract test + fixture)
-- ☐ Provider `yc` (+ contract test + fixture)
-- ☐ Provider `rss` (generic feed) (+ test)
-- ☐ Provider `careers_page` (heuristic crawl + per-domain override config) (+ test)
-- ☐ Provider `vc_portfolio` (config-driven extractor; ship 2–3 funds) (+ tests)
-- ☐ Job classifier `is_internship` / `is_early_career` (rules + optional LLM assist)
-- ☐ `pipelines/base.py`: `Stage` protocol, `StageResult`, `stage_runs` recording, partial-failure handling
-- ☐ `pipelines/discovery.py`: fan-out → normalize → dedup (reuse `core/dedup`) → score → persist → `company_sources` upsert
-- ☐ Endpoints: `POST /pipeline/stages/discovery:run`, `GET /pipeline/runs`, `GET /pipeline/runs/{id}`, `POST /pipeline/runs/{id}:cancel`, `GET/PATCH /pipeline/providers`
-- ☐ `pipeline_runs` / `stage_runs` migration
-- ☐ CLI: `python -m app.cli pipeline run discovery`
+- ☑ `integrations/sources/base.py`: `SourceProvider` protocol, `RawCompany`/`RawJob` DTOs, `DiscoveryContext`, `BaseProvider`
+- ☑ `integrations/sources/registry.py`: `@register`, `enabled_providers(settings_map)` from `providers.enabled` / `providers.config`
+- ☑ `core/http.py` `PoliteClient`: per-host rate limit, retry/backoff (+ `Retry-After`), robots.txt for HTML fetches, in-run ETag conditional GET, UA/timeout
+- ☑ Provider `greenhouse` / `lever` / `ashby` (ATS JSON APIs) — contract tests + fixtures
+- ☑ Provider `yc` (yc-oss dataset, tag/batch filter, cross-tag dedupe) — contract test + fixture
+- ☑ Provider `rss` (feedparser) — contract test + fixture
+- ☑ Provider `careers_page` (heuristic + per-domain CSS override) — contract tests + fixture
+- ☑ Provider `vc_portfolio` (config-driven CSS / JSON extractors) — contract test + fixture
+- ☑ Job classifier reused from M1 (`domains/jobs/classification.py`); LLM assist dropped
+- ☑ `pipelines/base.py`: `RunTracker` (owns run + stage_runs), partial-failure tolerance, cooperative cancel
+- ☑ `pipelines/discovery.py`: async fan-out → normalize → dedup (reuse `core/dedup`) → score → upsert companies / jobs / `company_sources` (ADR-023)
+- ☑ `domains/companies/scoring.py`: deterministic weighted score → `discovery_score` + `priority`
+- ☑ `CompanyService.ingest` / `JobService.ingest`: upsert semantics for the pipeline
+- ☑ Endpoints: `POST /pipeline/stages/discovery:run`, `GET /pipeline/runs`, `GET /pipeline/runs/{id}`, `POST /pipeline/runs/{id}/cancel`, `GET/PATCH /pipeline/providers`
+- ☑ Migration `0004_pipeline_runs`
+- ☑ CLI: `python -m app.cli pipeline run discovery [--providers a,b]`
+- ☑ Celery `workers.run_discovery_task` (session-factory seam for tests)
 
 ### Automation
-- ☐ Workflow `10-daily-discovery.json`: cron 09:00 → `discovery:run` → poll `runs/{id}` → branch on `stats.new` → (placeholder for research) → `daily-report` (placeholder)
-- ☐ n8n retry policy (exponential backoff, max 3) + failure alert node
+- ☑ Workflow `10-daily-discovery.json`: cron 09:00 → `discovery:run` → poll loop → branch on status / `companies_new` → alert on failure
+- ☑ HTTP-node retry (max 3, backoff) + `stopAndError` alert node
 
 ### Frontend
-- ☐ Providers admin page: list, enable/disable toggle, config editor (JSON schema form), last-run stats
-- ☐ Discovery run history view (`pipeline_runs` + `stage_runs` drill-down)
-- ☐ Company list gains `source` + `discovery_score` columns
+- ☑ Providers admin page (`/providers`): list, enable/disable toggle, JSON config editor, last-run status
+- ☑ Discovery runs view (`/discovery`): run list, per-run stage drill-down, auto-refresh while running, "Run discovery now"
+- ☑ Company list gains `source` + `discovery_score` columns
 
 ### Data/DB
-- ☐ Migration: `pipeline_runs`, `stage_runs`
-- ☐ Seed: default enabled providers
+- ☑ Migration: `pipeline_runs`, `stage_runs` (reversible; no drift)
+- ☑ Seed: default enabled providers already in `settings/defaults.py` (M1)
 
 ### Docs
-- ☐ `docs/providers/` — one page per provider (endpoint, auth, quirks, fixture source)
-- ☐ Update architecture/API/tasks; ADR per provider quirk if notable
+- ☑ `docs/providers/` — one page per provider (endpoint, auth, quirks, fixture source)
+- ☑ ARCHITECTURE / API_SPEC / DATABASE / ROADMAP / CHANGELOG updated; ADR-023 (async/sync split), ADR-024 (robots policy)
 
 ---
 

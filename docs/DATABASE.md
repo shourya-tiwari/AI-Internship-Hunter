@@ -403,8 +403,8 @@ Powers funnel analytics (time-in-stage, conversion rates).
 | kind | text not null | 'daily_discovery','research','contact_discovery','outreach_gen','send_drain','reply_scan','followups','daily_report','weekly_analytics' |
 | trigger | text check in ('n8n','ui','cli','beat') not null | |
 | correlation_id | text | propagated from n8n |
-| status | text check in ('running','success','partial','failed') not null default 'running' | |
-| stats | jsonb not null default '{}' | |
+| status | text check in ('running','success','partial','failed','cancelled') not null default 'running' | |
+| stats | jsonb not null default '{}' | includes `next: [...]` stage hints on completion |
 | error | text | |
 | started_at | timestamptz not null default now() | |
 | finished_at | timestamptz | |
@@ -413,8 +413,9 @@ Powers funnel analytics (time-in-stage, conversion rates).
 
 ### `stage_runs`
 
-Sub-steps of a `pipeline_run` (e.g. one per discovery provider): `{pipeline_run_id, name,
-status, stats jsonb, error, started_at, finished_at}`.
+Sub-steps of a `pipeline_run` — one per discovery provider, named `provider:<key>`:
+`{pipeline_run_id fk cascade, name, status (same check), stats jsonb, error, started_at,
+finished_at}`. **Index**: `(pipeline_run_id)`.
 
 ### `llm_calls` (cost ledger + cache `[ADR-010]`)
 
@@ -551,6 +552,7 @@ row per provider.
 | `0001_baseline` | extensions (`pgcrypto`, `pg_trgm`, `citext`, `unaccent`); `profile`, `settings`, `oauth_tokens`, `gmail_sync_state`; `set_updated_at()` trigger |
 | `0002_seed_defaults` | empty `profile` singleton; `settings` defaults (send caps, `default_mode=manual`, enabled providers, AI budget) |
 | `0003_m1_core_entities` | enums `company_priority` / `company_status` / `role_category` / `email_status`; `immutable_unaccent()` helper; `companies`, `company_sources`, `contacts`, `jobs`, `suppression_list` with all indexes; `updated_at` triggers |
+| `0004_pipeline_runs` | `pipeline_runs` + `stage_runs` (execution tracking); status/trigger as text + CHECK |
 
 Not yet created: `resumes`, `company_research*`, `outreach_messages`, `email_queue`, `threads`,
-`applications`, `pipeline_runs`, `llm_calls`, `notifications`, reports — added by their milestones.
+`applications`, `llm_calls`, `notifications`, reports — added by their milestones.

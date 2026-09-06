@@ -303,27 +303,35 @@ Not built in M1. The `applications` table and these endpoints land in a later mi
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/pipeline/stages/{stage}:run` | ⚙️/🔒 start a stage. Body `{ correlation_id?, params? }`. Returns `202` + `{ run_id, status: "running" }`. Idempotent per `Idempotency-Key`. |
-| GET | `/pipeline/runs` | 🔒 filters: `kind`, `status`, `started_after` |
-| GET | `/pipeline/runs/{run_id}` | ⚙️/🔒 poll target for n8n |
-| POST | `/pipeline/runs/{run_id}:cancel` | 🔒 best-effort cancel |
-| GET | `/pipeline/providers` | 🔒 discovery providers + enabled state + last run stats |
-| PATCH | `/pipeline/providers/{key}` | 🔒 `{ enabled?, config? }` |
+| POST | `/pipeline/stages/discovery:run` | ⚙️/🔒 **[M2]** start discovery. Body `{ correlation_id?, params? }` where `params.providers` is an optional list of provider keys. Returns `202` + `{ run_id, kind, status: "running" }` and enqueues a Celery task. `Idempotency-Key` accepted, not yet enforced. |
+| GET | `/pipeline/runs` | 🔒 **[M2]** filters: `kind`, `status`, `started_after`; `sort` (`-started_at`); paginate |
+| GET | `/pipeline/runs/{run_id}` | ⚙️/🔒 **[M2]** poll target for n8n — full run + `stage_runs` + `stats.next` |
+| POST | `/pipeline/runs/{run_id}/cancel` | 🔒 **[M2]** cooperative cancel (the run stops at the next provider boundary) |
+| GET | `/pipeline/providers` | 🔒 **[M2]** every registered provider + enabled / configured state + config + last run |
+| PATCH | `/pipeline/providers/{key}` | 🔒 **[M2]** `{ enabled?, config? }` → updates `settings["providers.*"]` |
 
-`{stage}` ∈ `discovery` · `research` · `contact-discovery` · `outreach-gen` · `reply-scan` ·
-`followups` · `daily-report` · `weekly-analytics`.
+Future stages (`research`, `contact-discovery`, …) add their own explicit
+`POST /pipeline/stages/<stage>:run` route in the milestone that builds them; an unknown stage is
+`404`.
 
-**Stage run status shape** (n8n polls this)
+**Run shape** (n8n polls `GET /pipeline/runs/{id}`)
 
 ```json
 {
   "data": {
-    "run_id": "…", "kind": "daily_discovery", "trigger": "n8n",
-    "status": "success",
+    "id": "…", "kind": "daily_discovery", "trigger": "n8n",
+    "correlation_id": "wf-exec-123", "status": "partial", "error": null,
     "stats": { "providers_ok": 6, "providers_failed": 1, "companies_found": 140,
-               "companies_new": 9, "jobs_new": 22, "skipped_dupe": 118 },
-    "next": ["research"],
-    "errors": [ { "scope": "provider:vc:accel", "message": "layout changed: 0 rows" } ],
+               "companies_new": 9, "companies_updated": 122, "jobs_new": 22,
+               "skipped_dupe": 96, "next": ["research"] },
+    "stage_runs": [
+      { "id": "…", "name": "provider:greenhouse", "status": "success",
+        "stats": { "companies": 12, "companies_new": 3, "jobs_new": 8 }, "error": null,
+        "started_at": "…", "finished_at": "…" },
+      { "id": "…", "name": "provider:vc_portfolio", "status": "failed",
+        "stats": {}, "error": "PoliteClientError: request to … failed after 4 attempts",
+        "started_at": "…", "finished_at": "…" }
+    ],
     "started_at": "2026-09-06T09:00:03Z", "finished_at": "2026-09-06T09:04:11Z"
   }
 }
@@ -360,7 +368,7 @@ is authoritative once code exists.
 |---|---|
 | M0 Foundations ✅ | `/health*`, `/me`, `/settings`, `/profile` |
 | M1 Data core ✅ | `/companies*` (+ `/{id}/jobs`, `/{id}/contacts`), `/jobs*`, `/contacts*` — full CRUD, search, filter, sort, paginate, dedup. `/applications*` deferred (ADR-022). |
-| M2 Discovery | `/pipeline/stages/discovery:run`, `/pipeline/runs*`, `/pipeline/providers*` |
+| M2 Discovery ✅ | `/pipeline/stages/discovery:run`, `/pipeline/runs*` (+ `/{id}/cancel`), `/pipeline/providers*` |
 | M3 Research | `/companies/{id}/research`, `/pipeline/stages/research:run`, `/analytics/ai-spend` |
 | M4 Contacts | `/companies/{id}/contacts:discover`, `/contacts/{id}/verify-email` |
 | M5 Outreach | `/outreach*`, `/resumes*` |

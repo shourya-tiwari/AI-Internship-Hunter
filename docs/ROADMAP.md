@@ -101,7 +101,7 @@ talk to each other, and pass CI.
 
 ## Phase C — Discovery
 
-### M2 — Discovery provider framework + core providers
+### M2 — Discovery provider framework + core providers  — ✅ done (`feat/m2-discovery-framework`)
 **Goal:** a scheduled n8n workflow that ingests companies + jobs from structured sources, with
 zero duplicates.
 
@@ -121,12 +121,23 @@ zero duplicates.
 
 **Dependencies:** M1 (entities + dedup).
 
+**Delivered as built**
+- `PoliteClient`, provider protocol + registry, 7 providers (greenhouse/lever/ashby/yc/rss/
+  careers_page/vc_portfolio), deterministic scoring engine, `pipelines/discovery` (async
+  fetch / sync persist — ADR-023), migration `0004`, pipeline API + Celery task + CLI,
+  `10-daily-discovery` n8n workflow, Providers + Discovery UI pages, company-list score/source
+  columns. Job classification reuses M1's rules (LLM assist dropped).
+
 **Completion criteria**
-- Manual `discovery:run` with 4+ providers enabled ingests real companies + internship jobs.
-- Re-running the same day creates **0** new rows (`skipped_dupe` == found).
-- One provider throwing does not fail the run; its `stage_run` is `failed` with a message.
-- n8n `daily-discovery` runs end-to-end on schedule and reports to `pipeline_runs`.
-- Provider contract tests pass against recorded fixtures (no network in CI).
+- ☑ `discovery:run` / `app.cli pipeline run discovery` ingests companies + internship jobs
+  (verified against fixtures; real sources reachable once boards are configured in Providers).
+- ☑ Re-running creates **0** new rows — `test_second_run_deduplicates`
+  (`companies_new == 0`, `skipped_dupe` accounts for known jobs).
+- ☑ One provider throwing → run is `partial`, that `stage_run` is `failed` with a message —
+  `test_one_failing_provider_yields_partial_run`.
+- ☑ n8n `10-daily-discovery` triggers `discovery:run`, polls `runs/{id}`, branches on
+  status / `companies_new`, alerts on failure.
+- ☑ Provider contract tests pass against recorded fixtures, no network (`httpx.MockTransport`).
 
 ---
 

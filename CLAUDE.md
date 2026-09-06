@@ -4,10 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-**M0 (walking skeleton) and M1 (manual data foundation) are complete.** M0 is merged to `main`;
-M1 is on branch `feat/m1-manual-data-foundation`. Implemented: FastAPI + Celery backend, Next.js
-frontend, Docker Compose, CI, and full manual CRUD (+ search / filter / sort / paginate / dedup)
-for **companies, contacts, jobs** with a management UI. **M2 (discovery provider framework) is
+**M0, M1, and M2 are complete.** M0 + M1 are merged to `main`; M2 is on branch
+`feat/m2-discovery-framework`. Implemented so far: FastAPI + Celery backend, Next.js frontend,
+Docker Compose, CI; manual CRUD (+ search / filter / sort / paginate / dedup) for **companies,
+contacts, jobs**; the **discovery framework** — `PoliteClient`, 7 source providers
+(greenhouse/lever/ashby/yc/rss/careers_page/vc_portfolio) behind a settings-driven registry, a
+deterministic company **scoring engine**, the `pipelines/discovery` stage (async fetch / sync
+persist), `pipeline_runs`/`stage_runs` tracking, the `/pipeline/*` API, a Celery task + CLI, an
+n8n daily-discovery workflow, and Providers + Discovery UI pages. **M3 (AI company research) is
 next.** Track progress in `docs/TASKS.md`; per-milestone notes in `CHANGELOG.md`.
 
 ## Commands

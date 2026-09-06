@@ -508,6 +508,62 @@ milestone must pick up `applications` before interview tracking (spec Feature 8)
 
 ---
 
+## ADR-023 — Discovery: async fetch, synchronous persist
+
+**Status:** Accepted (M2)
+
+**Context.** ARCHITECTURE.md §5 shows `async def discover(...)`. Discovery fans out over ~7
+providers, each making several HTTP calls - clearly I/O-bound and a good fit for async. But
+ADR-020 keeps the whole persistence layer synchronous (one session model across API / CLI /
+Celery), and calling sync SQLAlchemy from a running event loop blocks it.
+
+**Decision.** Split the stage into two phases:
+
+1. **Fetch (async).** `run_discovery` builds one `PoliteClient` (async `httpx`) and
+   `asyncio.gather`s every provider's `discover()` into in-memory `RawCompany` lists.
+2. **Persist (sync).** After all fetches complete, a plain synchronous section iterates the
+   results and calls the M1 repositories / `CompanyService.ingest` / `JobService.ingest` on the
+   normal sync session. No fetches run concurrently with persistence, so briefly blocking the loop
+   is harmless.
+
+`run_discovery` is `async`; the Celery task and CLI bridge with `asyncio.run()`. `run_discovery`
+takes an optional `providers` list so tests inject fakes without the registry.
+
+**Rationale.** Keeps `async` confined to `core/http` + `integrations/sources`, leaves the DB layer
+untouched, and makes the persist logic trivially unit-testable with a sync session.
+
+**Alternatives.** Fully async SQLAlchemy + `asyncpg` for the pipeline only (rejected: a second DB
+stack, ADR-020); a thread pool of sync HTTP clients (rejected: less idiomatic, awkward per-host
+rate limiting); `run_in_executor` for every DB call (rejected: noise for no benefit here).
+
+**Consequences.** A very large discovery run holds all `RawCompany` objects in memory before
+persisting - fine at personal scale; streaming persist per provider is a future option. The
+per-provider `stage_run` timing reflects the persist phase, not the fetch.
+
+---
+
+## ADR-024 — ATS providers skip robots.txt; HTML providers honour it
+
+**Status:** Accepted (M2)
+
+**Context.** `PoliteClient` can check `robots.txt` before every GET. Greenhouse / Lever / Ashby
+expose documented **public JSON APIs** (`boards-api.greenhouse.io`, `api.lever.co`,
+`api.ashbyhq.com`); their `robots.txt` often blocks generic crawlers even though the API is meant
+for programmatic use. The `yc` provider hits a static GitHub-pages JSON dataset.
+
+**Decision.** ATS/aggregator providers pass `check_robots=False` for their API calls. HTML
+providers - `careers_page`, `vc_portfolio`, and `rss` (feeds are often on marketing domains) -
+leave the default `check_robots=True`, so a `Disallow` is respected and that page is skipped
+(the provider isolates the error and the run continues as `partial`).
+
+**Rationale.** Honour crawl directives where we are genuinely crawling pages; use documented APIs
+as intended.
+
+**Consequences.** If an ATS ever ships a machine-readable policy for its API host we should
+revisit. The distinction is per-call, set by each provider, and easy to change.
+
+---
+
 ## Open questions (to resolve before the dependent milestone)
 
 | # | Question | Blocks | Leaning |
