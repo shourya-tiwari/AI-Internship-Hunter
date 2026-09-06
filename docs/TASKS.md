@@ -1,0 +1,401 @@
+# TASKS.md
+
+Task tracker for **AI Internship Hunter**. Organized by milestone (see [`ROADMAP.md`](./ROADMAP.md))
+then by track: **Backend · Frontend · Automation (n8n) · AI · Data/DB · DevOps · Docs**.
+
+Check a box only when it meets the milestone's completion criteria and has tests. Keep this file
+updated in the same PR as the work.
+
+`☐` todo `◐` in progress `☑` done `⊘` dropped/deferred
+
+---
+
+## M0 — Walking skeleton
+
+### DevOps
+- ☐ Create monorepo layout: `backend/`, `frontend/`, `infra/`, `docs/`, root `README.md`
+- ☐ `backend/pyproject.toml` (FastAPI, SQLAlchemy 2.0, Alembic, pydantic-settings, structlog, celery, redis, httpx, tenacity, typer)
+- ☐ Tooling config: ruff, mypy (strict), pytest, coverage, import-linter (module boundary rules)
+- ☐ `frontend/` Next.js (App Router) + TypeScript + Tailwind + shadcn/ui + TanStack Query + eslint/prettier
+- ☐ `infra/docker-compose.yml`: api, worker, beat, redis, web, n8n
+- ☐ Dockerfiles: `Dockerfile.api`, `Dockerfile.worker`, `Dockerfile.web`
+- ☐ `.env.example` for every service; secrets loaded from env only
+- ☐ CI pipeline (`.github/workflows/ci.yml`): lint → typecheck → test → build images → run migrations on throwaway Postgres → export `docs/openapi.json`
+- ☐ Pre-commit hooks (ruff, format, mypy, eslint)
+
+### Backend
+- ☐ App factory (`app/main.py`): middleware, CORS, exception handlers, lifespan
+- ☐ `core/config.py` — settings from env, typed
+- ☐ `core/logging.py` — structlog JSON + correlation-id contextvar + middleware
+- ☐ `core/errors.py` — domain exception base classes → `problem+json` responses
+- ☐ `core/db.py` — engine, session dependency, `Base`
+- ☐ `core/security.py` — Supabase JWT verify dependency (`owner`), service-token dependency (`service`)
+- ☐ `core/pagination.py` — list params + envelope helper
+- ☐ Routers: `GET /health`, `GET /health/ready` (DB+Redis+Gmail-token checks), `GET /me`
+- ☐ `GET/PATCH /settings`, `GET/PUT /profile`
+- ☐ `app/cli.py` — Typer entrypoint, `--help`, `pipeline` command group stub
+
+### Data/DB
+- ☐ Supabase project provisioned; connection string in env
+- ☐ Alembic init + env wired to app config
+- ☐ Baseline migration: extensions (`pgcrypto`, `pg_trgm`, `citext`, `unaccent`), `profile`, `settings`, `oauth_tokens`, `gmail_sync_state`, `updated_at` trigger
+- ☐ Seed migration: empty `profile` singleton, `settings` defaults (sending caps, `default_mode=manual`, enabled providers, AI budget, prompt versions)
+
+### Automation
+- ☐ n8n container with persistent volume for workflows + credentials
+- ☐ Workflow `infra/n8n/00-ping-backend.json`: 5-min cron → `GET /health` with service token → alert on failure
+- ☐ Document n8n ⇄ backend auth (service token env var, base URL)
+
+### AI
+- ☐ `integrations/llm/base.py` — `LLMProvider` protocol stub (no impl yet)
+
+### Frontend
+- ☐ Supabase Auth login page; session provider; auth guard
+- ☐ App shell: nav (Dashboard, Companies, Queue, Conversations, Pipeline, Settings), theme
+- ☐ Dashboard page calling `/me` + `/dashboard/summary` (stub data)
+- ☐ API client with auth header + problem+json error parsing
+
+### Docs
+- ☐ Root `README.md`: what it is, quickstart (`docker compose up`), links to `docs/*`
+- ☐ Update `CLAUDE.md` with real commands once they exist
+- ☐ `DECISIONS.md` ADRs 001–019 recorded (initial set)
+
+---
+
+## M1 — Companies, contacts, jobs (manual)
+
+### Data/DB
+- ☐ Migration: `companies`, `company_sources`, `jobs`, `contacts`, `suppression_list`, `applications`, `application_stage_history`
+- ☐ Enums: `company_priority`, `company_status`, `role_category`, `application_stage`
+- ☐ Indexes per `DATABASE.md` (partial uniques, trigram, gin)
+
+### Backend
+- ☐ `domains/companies`: model, schema, repository, service, router (list/filter/sort/paginate, get, create, patch, soft-delete)
+- ☐ `domains/jobs`: model, repository, service, router (list/filter, get)
+- ☐ `domains/contacts`: model, schema, repository, service, router (CRUD, hard-delete + suppress)
+- ☐ `domains/applications`: model, service, router (list, get, patch stage → history), board grouping
+- ☐ **`core/dedup.py`**: domain normalization (publicsuffix), name fuzzy match, linkedin-url match, contact match; `find_duplicate()` + `merge()` 
+- ☐ `domains/companies/scoring.py`: deterministic rubric → `discovery_score` + `priority`; weights from `settings`
+- ☐ Role classifier: title string → `role_category` + `seniority` + `is_decision_maker`
+- ☐ Event bus scaffold (`core/events.py`) — publish/subscribe, in-process
+
+### Frontend
+- ☐ Companies list: table, filters (status/priority/ai_domain/has_internships), search, sort, pagination
+- ☐ Company detail: header + tabs (Overview, Jobs, Contacts, Research [stub], Conversations [stub])
+- ☐ "Add company" form → dedup feedback
+- ☐ "Add contact" form on company detail
+- ☐ Pipeline board (read-only, grouped by `applications.stage`)
+
+### AI
+- ☐ (optional) cheap LLM assist for role classification when rules are ambiguous — behind a flag
+
+### Docs
+- ☐ `TASKS.md` / `ARCHITECTURE.md` / `DATABASE.md` / `API_SPEC.md` updated
+- ☐ ADR if scoring rubric or dedup strategy deviates from plan
+
+---
+
+## M2 — Discovery provider framework + core providers
+
+### Backend
+- ☐ `integrations/sources/base.py`: `SourceProvider` protocol, `RawCompany`/`RawJob`/`RawContact` DTOs, `DiscoveryContext`
+- ☐ `integrations/sources/registry.py`: key→provider, enabled set + config from `settings`
+- ☐ `core/http.py`: polite async client (per-host rate limit, backoff, retry, robots.txt, ETag/conditional GET, UA)
+- ☐ Provider `greenhouse` (+ contract test + fixture)
+- ☐ Provider `lever` (+ contract test + fixture)
+- ☐ Provider `ashby` (+ contract test + fixture)
+- ☐ Provider `yc` (+ contract test + fixture)
+- ☐ Provider `rss` (generic feed) (+ test)
+- ☐ Provider `careers_page` (heuristic crawl + per-domain override config) (+ test)
+- ☐ Provider `vc_portfolio` (config-driven extractor; ship 2–3 funds) (+ tests)
+- ☐ Job classifier `is_internship` / `is_early_career` (rules + optional LLM assist)
+- ☐ `pipelines/base.py`: `Stage` protocol, `StageResult`, `stage_runs` recording, partial-failure handling
+- ☐ `pipelines/discovery.py`: fan-out → normalize → dedup (reuse `core/dedup`) → score → persist → `company_sources` upsert
+- ☐ Endpoints: `POST /pipeline/stages/discovery:run`, `GET /pipeline/runs`, `GET /pipeline/runs/{id}`, `POST /pipeline/runs/{id}:cancel`, `GET/PATCH /pipeline/providers`
+- ☐ `pipeline_runs` / `stage_runs` migration
+- ☐ CLI: `python -m app.cli pipeline run discovery`
+
+### Automation
+- ☐ Workflow `10-daily-discovery.json`: cron 09:00 → `discovery:run` → poll `runs/{id}` → branch on `stats.new` → (placeholder for research) → `daily-report` (placeholder)
+- ☐ n8n retry policy (exponential backoff, max 3) + failure alert node
+
+### Frontend
+- ☐ Providers admin page: list, enable/disable toggle, config editor (JSON schema form), last-run stats
+- ☐ Discovery run history view (`pipeline_runs` + `stage_runs` drill-down)
+- ☐ Company list gains `source` + `discovery_score` columns
+
+### Data/DB
+- ☐ Migration: `pipeline_runs`, `stage_runs`
+- ☐ Seed: default enabled providers
+
+### Docs
+- ☐ `docs/providers/` — one page per provider (endpoint, auth, quirks, fixture source)
+- ☐ Update architecture/API/tasks; ADR per provider quirk if notable
+
+---
+
+## M3 — AI company research
+
+### AI
+- ☐ `integrations/llm/openai.py`, `openrouter.py` implementing `LLMProvider`
+- ☐ `integrations/llm/router.py`: model-per-purpose map + fallback + retry
+- ☐ `integrations/llm/prompts/`: `research_v1.md`, `why_company_v1.md` (versioned, with schema)
+- ☐ `integrations/llm/cache.py`: `cache_key` = sha256(prompt_version + normalized input); read/write `llm_calls`
+- ☐ Cost accounting: token counts → `cost_usd` per model price table in `settings`
+- ☐ Structured-output validation (Pydantic) + one bounded repair retry
+- ☐ Context builder: site text fetch + job descriptions + light news lookup, with source URLs
+
+### Backend
+- ☐ `domains/research`: models (`company_research`, `company_research_versions`), repository, service
+- ☐ `pipelines/research.py`: select (new/stale) → generate → validate → persist → promote hot fields to `companies` → `company.status = researched`
+- ☐ "Why this company" service
+- ☐ AI budget guard: monthly cap in `settings`; stage halts + notifies when exceeded
+- ☐ Endpoints: `POST/GET /companies/{id}/research`, `POST /pipeline/stages/research:run`, `GET /analytics/ai-spend`
+- ☐ CLI: `pipeline run research`
+
+### Automation
+- ☐ `10-daily-discovery.json`: wire `stats.new > 0 → research:run` → poll
+
+### Frontend
+- ☐ Research tab: rendered sections (overview / technical / hiring / business / fit / why), source list, `generated_at`, regenerate button
+- ☐ AI-spend widget on dashboard (spend vs budget, by purpose)
+
+### Data/DB
+- ☐ Migration: `company_research`, `company_research_versions`, `llm_calls`
+- ☐ Seed: model price table, default prompt versions
+
+### Docs
+- ☐ `docs/prompts.md` — prompt versioning policy, how to bump, cache implications
+- ☐ ADR: model routing choices; update API/DB/tasks
+
+---
+
+## M4 — Automated contact discovery + email resolution
+
+### Backend
+- ☐ `integrations/enrichment/base.py`: `EnrichmentProvider` protocol + DTOs
+- ☐ `enrichment/pattern_guess.py`: pattern generation + MX lookup + safe SMTP probe
+- ☐ `enrichment/hunter.py` (config-gated), `enrichment/apollo.py` (config-gated)
+- ☐ `domains/contacts` extension: discovery service (gather → classify → score → dedup → persist)
+- ☐ Email verification service → `email_status` + `email_confidence`; suppression check
+- ☐ `pipelines/contact_discovery.py`
+- ☐ Endpoints: `POST /companies/{id}/contacts:discover`, `POST /contacts/{id}/verify-email`, `POST /pipeline/stages/contact-discovery:run`
+- ☐ CLI: `pipeline run contact-discovery`
+
+### Automation
+- ☐ `10-daily-discovery.json`: after research → `contact-discovery:run` → poll
+
+### Frontend
+- ☐ Contacts tab: confidence + email-status badges, role category, manual edit/override
+- ☐ "Discover contacts" button on company detail
+
+### AI
+- ☐ Role/seniority classification prompt (cheap model) for ambiguous titles
+
+### Data/DB
+- ☐ Migration: contact enrichment columns already in M1 schema — verify; add `suppression_list` enforcement triggers if chosen
+
+### Docs
+- ☐ `docs/compliance.md` — contact-data policy: lawful basis, verify-before-send, suppression, EU handling, erasure
+- ☐ Update API/DB/tasks; ADR on enrichment provider choice
+
+---
+
+## M5 — Personalized outreach + resume matching + scoring
+
+### Backend
+- ☐ Migration: `resumes`, `outreach_messages` (+ enums `outreach_type`, `message_status`)
+- ☐ `domains/profile` resumes: upload (Supabase Storage), list, delete (guard if referenced)
+- ☐ Resume matcher: company domains/stack + job → resume `key`; fallback default
+- ☐ `domains/outreach` generator: per-type prompts, inputs assembly (research + why + role + profile + projects)
+- ☐ Personalization scorer (LLM judge, fixed rubric) → score + `score_breakdown`
+- ☐ Message lifecycle: draft/approved/rejected/superseded; one active per (company, contact, type); regenerate supersedes
+- ☐ Endpoints: `/outreach` (list, get), `/outreach/generate`, `/outreach/{id}` patch, `/regenerate`, `/approve`, `/reject`; `/resumes*`
+- ☐ `pipelines/outreach_gen.py`; CLI `pipeline run outreach-gen`
+
+### AI
+- ☐ Prompts: `outreach_cold_v1.md`, `outreach_followup_v1.md`, `outreach_linkedin_v1.md`, `personalization_score_v1.md`
+
+### Automation
+- ☐ `10-daily-discovery.json`: tail → `outreach-gen:run` for `ready` companies with eligible contacts
+
+### Frontend
+- ☐ Resume manager page (upload, tag, set default)
+- ☐ Outreach review screen: rendered email, score + per-check breakdown, edit body, swap resume, regenerate-with-instructions, approve/reject
+- ☐ "Needs attention" list: low-score drafts
+
+### Docs
+- ☐ Update API/DB/tasks; ADR on scoring rubric + threshold
+
+---
+
+## M6 — Email queue + Gmail sending (Manual Approval mode)
+
+### Backend
+- ☐ Migration: `email_queue` (+ enum `queue_status`), `email_events`
+- ☐ Gmail OAuth connect flow + callback; `oauth_tokens` encrypted read/write; refresh logic
+- ☐ `integrations/email/gmail.py`: send (MIME + attachment), get thread, history sync stubs
+- ☐ `domains/email/service.py`: state machine (transitions + events + `email_events` writes)
+- ☐ `workers/tasks.py::drain_email_queue`: pause → caps → window → due select → row lock → suppression recheck → send → events → `sent`; backoff → `failed`
+- ☐ Beat schedule: `drain_email_queue` every 2–5 min; Gmail token refresh hourly
+- ☐ Safety config accessors (`settings.sending.*`)
+- ☐ Endpoints: `/email-queue` (list/get), `/approve`, `/send-now`, `/cancel`, PATCH (reschedule/priority), `:pause`, `:resume`, `/status`
+- ☐ `/outreach/{id}/approve` creates/advances the queue row
+
+### Frontend
+- ☐ Approval queue: filter by status, bulk select, approve/reject, send-now, reschedule
+- ☐ Per-item audit timeline (`email_events`)
+- ☐ Global pause switch + sending status panel (sent today / cap / window / next send)
+
+### Automation
+- ☐ Daily report includes "N awaiting approval" (no send orchestration in n8n)
+
+### DevOps
+- ☐ Encryption key management for `oauth_tokens` (env, documented rotation)
+
+### Docs
+- ☐ `docs/deliverability.md` — SPF/DKIM/DMARC, warmup, opt-out line
+- ☐ Update API/DB/tasks; ADR: state machine in code vs triggers (already 003-adjacent — confirm)
+
+---
+
+## M7 — Bulk Automation mode + company cooldown
+
+### Backend
+- ☐ Bulk enqueue: spread `scheduled_for` with randomized gaps across windows; respect `per_company_cooldown_days`
+- ☐ `companies.cooldown_until` set on send; recompute/promote job (`waiting_cooldown → scheduled`)
+- ☐ Warmup ramp for `daily_cap`
+- ☐ Bounce/complaint handling: contact `bounced` + suppression; rolling bounce-rate → auto global pause + `sending_auto_paused` event
+- ☐ `settings.outreach.default_mode` + per-company/priority override
+- ☐ Queue-count-conservation invariant test helper
+- ☐ Endpoint params: bulk enqueue action, schedule preview
+
+### Frontend
+- ☐ Bulk enqueue flow with projected-schedule preview
+- ☐ Company detail shows cooldown state + queued siblings
+- ☐ Queue reorder (drag / priority edit)
+- ☐ Settings UI for sending group (caps, window, gaps, warmup, default mode)
+
+### Automation
+- ☐ Daily report: bulk-run summary (scheduled today, in cooldown, paused)
+
+### Docs
+- ☐ Update API/DB/tasks; ADR: cooldown = delay-not-drop, bounce auto-pause thresholds
+
+---
+
+## M8 — Reply detection, thread tracking, follow-up automation
+
+### Backend
+- ☐ Migration: `threads` (+ enum `thread_status`), `inbound_messages`
+- ☐ Gmail `users.watch` setup + Pub/Sub topic/subscription; `POST /webhooks/gmail` (verify Google JWT + shared secret)
+- ☐ `workers/tasks.py::sync_gmail_history`: `history.list` → new inbound → upsert thread + message (idempotent on `gmail_message_id`)
+- ☐ Polling fallback task; watch renewal in Beat
+- ☐ Intent classifier (rules → cheap LLM) + `is_auto_reply` (OOO) detection
+- ☐ `pipelines/reply_scan.py`: process unprocessed inbound → set thread status/sentiment → reply-aware queue pause → events
+- ☐ `pipelines/followups.py`: schedule `follow_up_1/2` at gaps if no genuine reply & under max; generate + enqueue; close thread at max
+- ☐ Reply-draft generation on positive/question
+- ☐ Endpoints: `/threads*` (list/get/patch, draft-reply, resume-queue, cancel-queue), `reply-scan:run`, `followups:run`
+- ☐ CLI: `pipeline run reply-scan`, `pipeline run followups`
+
+### AI
+- ☐ Prompts: `reply_classify_v1.md`, `reply_draft_v1.md`
+
+### Automation
+- ☐ Workflow `20-reply-and-followups.json`: 15-min cron → `reply-scan:run` (skip if Pub/Sub on) → `followups:run`
+
+### Frontend
+- ☐ Conversations list (status, sentiment, next follow-up)
+- ☐ Thread timeline (outbound + inbound interleaved) + research context link
+- ☐ Resume/cancel company queue actions; reply-draft review + send
+
+### Data/DB
+- ☐ Migration: `threads`, `inbound_messages`; indexes for follow-up sweep
+
+### Docs
+- ☐ Update API/DB/tasks; ADR: Pub/Sub vs polling default
+
+---
+
+## M9 — Smart notifications
+
+### Backend
+- ☐ `domains/notifications`: `notifications` table, dispatcher, retry/backoff
+- ☐ `integrations/notify/telegram.py`, `discord.py`, `email_channel.py`
+- ☐ Event → channel routing from `settings`; per-event toggles
+- ☐ Subscribe notification handlers to domain events from M2–M8
+- ☐ Endpoints: `/notifications` (list), `/notifications:test`
+
+### Automation
+- ☐ n8n workflow-health alerts via native Telegram/Discord nodes (separate from domain events)
+
+### Frontend
+- ☐ Notifications page (history, status, filters)
+- ☐ Settings: per-event × per-channel toggle matrix + channel credential handles
+
+### Data/DB
+- ☐ Migration: `notifications`
+
+### Docs
+- ☐ Update API/DB/tasks
+
+---
+
+## M10 — Daily report, weekly analytics, dashboard
+
+### Backend
+- ☐ Migration: `daily_reports`, `weekly_reports`
+- ☐ `pipelines/reporting.py`: daily aggregation (discovery/contacts/emails/replies/interviews); idempotent on date
+- ☐ Weekly rollup: reply/interview/offer rates, best subject line, best template, top converting category, follow-up + prioritize lists
+- ☐ Markdown renderer for reports
+- ☐ Dashboard aggregate endpoints: `/dashboard/summary`, `/analytics/funnel`, `/analytics/weekly`, `/reports/daily`, `/reports/weekly`, `/analytics/ai-spend`
+- ☐ CLI: `pipeline run daily-report`, `pipeline run weekly-analytics`
+
+### Automation
+- ☐ `10-daily-discovery.json` tail → `daily-report:run` → deliver via notifications
+- ☐ Workflow `30-weekly-analytics.json`: Sunday cron → `weekly-analytics:run`
+
+### Frontend
+- ☐ Dashboard: companies / contacts / emails / interviews / rates cards (spec Feature 8)
+- ☐ Funnel chart (time-in-stage, conversion)
+- ☐ Report viewer (daily + weekly, rendered markdown)
+
+### Docs
+- ☐ Update API/DB/tasks; verify dashboard math against raw counts in a test
+
+---
+
+## M11 — Production hardening
+
+### Backend
+- ☐ Retry/backoff/circuit-breaker audit on every external call
+- ☐ Celery dead-letter queue + requeue CLI
+- ☐ API rate limiting middleware; verify `Idempotency-Key` coverage
+- ☐ Data-retention purge job (stale un-engaged contacts, `raw_payload` cap); erasure end-to-end test
+
+### DevOps
+- ☐ OpenTelemetry traces/metrics export; dashboards (queue depth, send rate, AI spend, error rate); alerts
+- ☐ Supabase PITR/backups; DR runbook; secret-rotation doc
+- ☐ Load test: dispatcher throughput + discovery fan-out
+- ☐ One-command deploy to Railway/VPS; automated n8n workflow import
+- ☐ `/security-review` on the full branch; resolve high findings
+
+### Docs
+- ☐ `docs/runbooks/` — incident, DR, secret rotation, Gmail re-auth, provider breakage
+- ☐ `docs/deliverability.md` finalized
+- ☐ Final pass on all docs; tag `v1.0`
+
+---
+
+## Backlog / Future (M12+) — not scheduled
+
+- ⊘ LinkedIn provider · ⊘ Wellfound provider (behind `provider.experimental`)
+- ⊘ Chrome extension (one-click capture → `POST /companies`)
+- ⊘ Calendar integration (interview scheduling)
+- ⊘ Resume version management UI + subject/template A/B testing
+- ⊘ Multi-language outreach
+- ⊘ Alumni/referral discovery
+- ⊘ ATS resume optimization suggestions
+- ⊘ Interview prep generator
+- ⊘ Voice daily briefing
+- ⊘ Multi-user / RLS migration

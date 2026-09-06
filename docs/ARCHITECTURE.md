@@ -1,0 +1,450 @@
+# ARCHITECTURE.md
+
+System architecture for **AI Internship Hunter**. Source of truth for scope is
+[`PROJECT_OVERVIEW.md`](./PROJECT_OVERVIEW.md). Decisions referenced as `[ADR-NNN]` are recorded in
+[`DECISIONS.md`](./DECISIONS.md).
+
+---
+
+## 1. Context & constraints
+
+| Constraint | Value | Impact |
+|---|---|---|
+| Users | **Single user, personal use** `[ADR-001]` | No tenant isolation, no `user_id` on domain tables, single Gmail account, single profile row. |
+| Orchestration | **n8n is the primary scheduler/orchestrator** `[ADR-005]` | Backend exposes every pipeline stage as an idempotent endpoint. No business logic in n8n. Backend must also be drivable by a CLI so it is testable without n8n. |
+| Business logic | **100% in FastAPI backend** | Scoring, dedup, AI pipelines, DB, integrations, safety limits all live here. n8n only sequences HTTP calls. |
+| Discovery | **Provider/plugin architecture** `[ADR-011]` | Each source is a self-contained provider behind one interface. LinkedIn/Wellfound are future plugins, not core. |
+| Outreach | Manual Approval (default) + Bulk Automation (opt-in) `[ADR-013]` | Both first-class. Bulk gated by a settings flag + guardrails. |
+| Compliance | Cold outreach, personal data of third parties | Audit log, verification-before-send, suppression list, GDPR erasure path. |
+
+---
+
+## 2. High-level architecture
+
+```
+                        ┌────────────────────────────────────────────┐
+                        │                  n8n                        │
+                        │  (cron • sequencing • retries • branching)  │
+                        │  daily-discovery · research · outreach-gen  │
+                        │  daily-report · weekly-analytics workflows  │
+                        └───────────────┬────────────────────────────┘
+                                        │  HTTPS (service token)
+                                        │  POST /api/v1/pipeline/stages/{stage}:run
+                                        ▼
+┌───────────────┐   REST/JSON   ┌───────────────────────────────────────────────┐
+│  Next.js UI   │◄─────────────►│                FastAPI backend                 │
+│ (dashboard,   │   (Supabase   │                                               │
+│  review,      │    JWT)       │  api/v1  ──►  service layer  ──►  repositories │
+│  approvals)   │               │     ▲              │                    │      │
+└───────────────┘               │     │              ▼                    ▼      │
+                                │   CLI (app.cli)   integrations/      SQLAlchemy│
+                                │                   ├ sources/*  (providers)     │
+┌───────────────┐  enqueue      │                   ├ llm/*      (OpenAI/OpenR.) │
+│ Celery worker │◄──────────────┤                   ├ email/*    (Gmail API)     │
+│  + Beat       │  Redis        │                   ├ enrichment/* (contacts)    │
+│ (email drain, │──────────────►│                   └ notify/*   (TG/Discord)    │
+│  gmail watch) │               └───────────────────────┬───────────────────────┘
+└───────────────┘                                       │
+                                                        ▼
+                                          ┌───────────────────────────┐
+                                          │  Supabase PostgreSQL      │
+                                          │  (+ Supabase Auth, Storage│
+                                          │   for resume files)       │
+                                          └───────────────────────────┘
+
+External: Gmail API + Pub/Sub · OpenAI / OpenRouter · Greenhouse/Lever/Ashby boards ·
+          YC · VC portfolio pages · Hunter/Apollo (optional) · Telegram · Discord
+```
+
+### Why this shape
+
+- **Modular monolith, not microservices** `[ADR-002]`. One deployable backend with strict internal
+  module boundaries. A solo project does not need the operational cost of distributed services;
+  boundaries are enforced in code so extraction stays cheap later.
+- **Ports & adapters (hexagonal)** `[ADR-003]`. Every external system sits behind an interface in
+  `integrations/`. Services depend on the interface, never the vendor SDK. Enables fakes in tests
+  and swapping providers.
+- **The service layer is the real core.** API routers, the CLI, Celery tasks, and (via HTTP) n8n
+  are all thin entrypoints that call the same services. This is what makes n8n replaceable.
+
+---
+
+## 3. Backend structure
+
+```
+backend/
+  app/
+    main.py                 # FastAPI app factory, middleware, exception handlers
+    cli.py                  # Typer CLI: `python -m app.cli pipeline run daily-discovery` etc.
+    core/
+      config.py             # pydantic-settings, env-driven
+      db.py                 # engine, session, base
+      security.py           # Supabase JWT verify, service-token auth for n8n
+      logging.py            # structlog JSON logging + correlation id
+      errors.py             # domain exception types → problem+json
+      pagination.py
+    domains/
+      companies/            # models, schemas, repository, service, router
+      jobs/
+      contacts/
+      research/
+      outreach/             # message generation, resume matching, personalization score
+      email/                # queue state machine, dispatcher, safety limits
+      replies/              # inbound ingestion, thread tracking, intent classification
+      followups/            # follow-up scheduling + stop conditions
+      applications/         # lifecycle / pipeline board
+      notifications/        # domain events → channels
+      analytics/            # dashboard aggregates, daily & weekly reports
+      profile/              # candidate profile, resumes, settings/feature flags
+    pipelines/
+      base.py               # Stage protocol: run(ctx) -> StageResult (idempotent, resumable)
+      discovery.py          # orchestrates provider fan-out + dedup + persistence
+      research.py
+      outreach_gen.py
+      send.py               # (thin) marks due items; actual send is the worker loop
+      reply_scan.py
+      followups.py
+      reporting.py
+    integrations/
+      sources/
+        base.py             # SourceProvider protocol
+        greenhouse.py  lever.py  ashby.py  yc.py  vc_portfolio.py  careers_page.py
+        rss.py
+        registry.py         # name -> provider, enable/disable via settings
+      llm/
+        base.py             # LLMProvider protocol (complete, embed, cost)
+        openai.py  openrouter.py  router.py   # model routing + fallback
+        prompts/            # versioned prompt templates (research_v3.md, outreach_v2.md ...)
+        cache.py            # response cache keyed by (prompt_version, input_hash)
+      email/
+        gmail.py            # send, watch, history sync, thread fetch
+        base.py
+      enrichment/
+        base.py  pattern_guess.py  hunter.py  apollo.py   # contact email discovery
+      notify/
+        base.py  telegram.py  discord.py  email_channel.py
+    workers/
+      celery_app.py
+      beat.py               # ONLY infra-periodic: drain email queue, renew Gmail watch, retries
+      tasks.py
+    api/
+      v1/
+        __init__.py         # router aggregation
+        pipeline.py         # stage trigger + run status endpoints (called by n8n)
+        webhooks.py         # /webhooks/gmail (Pub/Sub push), /webhooks/n8n callbacks
+  migrations/               # Alembic
+  tests/
+    unit/  integration/  fakes/   # FakeSourceProvider, FakeLLM, FakeGmail...
+  pyproject.toml
+```
+
+### Module dependency rules (enforced by review + import-linter)
+
+- `domains/*` may depend on `core/*` and their own package. **A domain never imports another
+  domain's internals** — cross-domain calls go through the target domain's `service` public API.
+- `integrations/*` never import `domains/*`. They expose provider-neutral DTOs.
+- `pipelines/*` compose `domains/*` services and `integrations/*`. They contain sequencing, not
+  business rules (rules live in the domain services).
+- `api/*` and `cli.py` and `workers/*` are entrypoints — no logic beyond request/response mapping.
+
+### Layering inside a domain
+
+```
+router.py      HTTP only: parse, authorize, call service, serialize. No logic.
+service.py     Use-cases / business rules. Transaction boundary. Emits domain events.
+repository.py  Persistence only. Returns domain models. No business rules.
+models.py      SQLAlchemy ORM models.
+schemas.py     Pydantic request/response + internal DTOs.
+events.py      Domain event definitions.
+```
+
+---
+
+## 4. The pipeline
+
+Each stage is an idempotent, resumable unit. A stage run is recorded in `pipeline_runs` /
+`stage_runs` no matter who triggered it (n8n, UI button, CLI, test).
+
+```mermaid
+flowchart TD
+    A[n8n cron 09:00] --> B[discovery]
+    B --> C{new or stale companies?}
+    C -- yes --> D[research]
+    C -- no --> R[daily-report]
+    D --> E[contact-discovery]
+    E --> F[outreach-gen]
+    F --> G[(email_queue: drafted)]
+    G --> H{mode}
+    H -- manual --> I[waiting_approval] --> U[user approves in UI]
+    H -- bulk --> J[waiting_cooldown / scheduled]
+    U --> J
+    J --> K[Celery drain loop\nrespects caps + window + cooldown]
+    K --> L[sent]
+    L --> M[reply-scan\nGmail history sync]
+    M --> N{reply?}
+    N -- yes --> O[thread: replied\npause company queue\nnotify]
+    N -- no --> P[followups\nstop after reply / max]
+    O --> Q[analytics]
+    P --> Q
+    R --> Q
+```
+
+### Stage contract
+
+```python
+class StageResult(BaseModel):
+    stage: str
+    run_id: UUID
+    status: Literal["success", "partial", "failed"]
+    stats: dict[str, int]          # {"found": 40, "new": 8, "skipped_dupe": 32}
+    errors: list[StageError]       # per-item, non-fatal
+    next: list[str] = []           # hint for n8n branching, e.g. ["research"]
+```
+
+n8n pattern per stage: `POST /pipeline/stages/{stage}:run` → returns `run_id` immediately →
+poll `GET /pipeline/runs/{run_id}` until terminal → branch on `stats` / `next`. n8n owns retry
+(exponential backoff, max attempts) and alerting on failure via its own nodes.
+
+### Idempotency
+
+- Discovery: providers return stable `external_id`; upserts keyed on `(source_key, external_id)`
+  and normalized company domain. Re-running a day imports nothing new.
+- Research: skipped if `company_research.generated_at` newer than `companies.updated_at` and
+  prompt version unchanged.
+- Outreach-gen: one active message per `(company, contact, type)`; regeneration supersedes.
+- Send: the queue row is the guard — only `scheduled` + `scheduled_for <= now` rows are picked,
+  status flips to `sending` under a row lock before the Gmail call.
+
+---
+
+## 5. Discovery provider architecture `[ADR-011]`
+
+```python
+class SourceProvider(Protocol):
+    key: str                       # "greenhouse"
+    kind: Literal["ats", "aggregator", "portfolio", "careers", "rss"]
+    requires_config: list[str]     # e.g. ["boards"] or [] 
+
+    async def discover(self, ctx: DiscoveryContext) -> AsyncIterator[RawCompany | RawJob]:
+        ...
+```
+
+- **Registry** maps `key -> provider`; enabled set and per-provider config live in `settings`
+  (DB), editable from the UI. Adding LinkedIn later = new file + registry entry + config, zero
+  changes to `pipelines/discovery.py`.
+- Each provider emits **provider-neutral DTOs** (`RawCompany`, `RawJob`, `RawContact`). The
+  discovery pipeline normalizes, deduplicates, scores, and persists — providers never touch the DB.
+- **Politeness built into the base client**: per-host rate limit, backoff, `robots.txt` check for
+  HTML providers, cached ETags, configurable user agent.
+- **v1 providers**: `greenhouse`, `lever`, `ashby` (JSON board endpoints), `yc` (public company
+  data), `vc_portfolio` (config-driven CSS/JSON extractors per fund), `careers_page` (heuristic +
+  per-domain overrides), `rss`. **Future**: `linkedin`, `wellfound` — same interface, behind a
+  `provider.experimental` flag.
+
+### Company scoring & filtering
+
+Deterministic rubric in `domains/companies/scoring.py` (not AI, so it is testable and cheap):
+signals = AI-domain match, has open internship/early-career role, tech-stack keywords, recency of
+hiring, company size band (favor small), funding stage, location/remote fit vs profile
+preferences. Produces `discovery_score` (0–100) + `priority` bucket. Weights are configurable.
+An optional LLM pass only re-ranks the top N borderline cases.
+
+---
+
+## 6. AI components `[ADR-010]`
+
+| Concern | Design |
+|---|---|
+| Provider abstraction | `LLMProvider` interface; `router.py` picks model per task (`research` → strong model, `score` → cheap model) with automatic fallback OpenAI ↔ OpenRouter. |
+| Prompt management | Versioned templates in `integrations/llm/prompts/`. Every stored AI artifact records `prompt_version` + `model`. Changing a prompt bumps the version and invalidates cache. |
+| Caching | `llm_calls` table + `cache.py`: key = `sha256(prompt_version + normalized_input)`. Research for an unchanged company is never re-billed. |
+| Cost ledger | Every call writes tokens + `cost_usd`. Dashboard shows spend; a monthly budget cap in settings can pause AI stages. |
+| Structured output | JSON-schema / function-calling; Pydantic validation; one bounded repair retry, then mark stage item `failed` (never store malformed research). |
+| Grounding | Research prompts receive fetched context (site text, news snippets, job descriptions) with source URLs; output stores `sources[]`. Reduces hallucination and feeds "Why this company". |
+| Personalization score | LLM-as-judge with a fixed rubric returning `{score, checks[]}`; `< threshold` flags the message for regeneration. Rubric versioned like prompts. |
+
+---
+
+## 7. Email subsystem `[ADR-013]`
+
+### Queue state machine (`email_queue.status`)
+
+```
+drafted ──► waiting_approval ──► scheduled ──► sending ──► sent ──► replied
+   │              │                  ▲           │           │
+   │              └──► rejected      │           ▼           ▼
+   └──► waiting_cooldown ────────────┘         failed    followup_due ──► closed
+                                                            │
+                                          cancelled ◄───────┘ (any non-terminal)
+```
+
+- **Content vs delivery are separate tables**: `outreach_messages` (subject/body/resume/score) and
+  `email_queue` (to_email, status, scheduled_for, attempts, gmail ids). One message ↔ one queue row.
+- **Dispatcher** (Celery Beat every ~2–5 min → `drain_email_queue` task):
+  1. Global `paused` flag? stop. (Emergency stop.)
+  2. Per-day / per-hour sent counts under caps? else defer.
+  3. Now inside the sending window (profile timezone)? else defer.
+  4. Select `scheduled` rows with `scheduled_for <= now`, order by priority; lock row → `sending`.
+  5. Company not in active cooldown / not paused-by-reply? else → `waiting_cooldown`, recompute
+     `scheduled_for`.
+  6. Send via Gmail (attach matched resume), record `gmail_thread_id`/`message_id`, `email_events`,
+     `sent`. On failure: increment `attempts`, backoff, `failed` after N.
+- **Bulk mode scheduling**: on enqueue, spread `scheduled_for` across the next window(s) with
+  randomized gaps (min/max configurable), respecting per-company cooldown so only one contact per
+  company is scheduled per cooldown period; the rest sit in `waiting_cooldown`.
+- **Company cooldown** `[ADR-009]`: `companies.cooldown_until`. Emails are **never dropped** for
+  cooldown — only re-queued. After a send, `cooldown_until = now + cooldown_days`.
+- **Reply-aware sequencing**: any inbound message on a company thread → all that company's
+  non-terminal queue rows move to `waiting_cooldown` with `cooldown_reason = "reply_pause"` and a
+  notification asks the user to *resume* or *cancel* the remaining queue.
+- **Bounce / spam auto-pause**: bounce webhook or Gmail delivery error → mark contact
+  `email_status = bounced`, add to suppression list, and if bounce-rate over a rolling window
+  exceeds threshold, set global `paused = true` and notify.
+- **Safety limits** (all in `settings`): `daily_cap`, `hourly_cap`, `per_company_cooldown_days`,
+  `sending_window`, `min_gap_seconds` / `max_gap_seconds`, `warmup_schedule`, `global_paused`.
+
+### Deliverability guardrails (documented, partly ops)
+
+SPF/DKIM/DMARC on the sending domain; warmup ramp for `daily_cap`; plaintext-first bodies; one
+tracking-free link max; unsubscribe/opt-out line; suppression list enforced at enqueue and at send.
+
+---
+
+## 8. Replies & follow-ups
+
+- **Ingestion**: Gmail `users.watch` → Pub/Sub → `POST /webhooks/gmail` → enqueue
+  `sync_gmail_history` (Celery). Falls back to polling `history.list` every N min if Pub/Sub is
+  unavailable. Watch is renewed by Beat (expires ~7 days).
+- **Threading**: match inbound `threadId` to `email_queue.gmail_thread_id` → resolve company +
+  contact → upsert `threads` + `inbound_messages`.
+- **Classification**: cheap LLM (or rules first) → `intent ∈ {positive, interested, question,
+  not_now, rejection, auto_reply, referral, other}` + `is_auto_reply`. Out-of-office never counts
+  as a real reply (no queue pause, follow-up timer unaffected).
+- **Follow-up automation**: `followups` stage schedules `follow_up_1` / `follow_up_2` at
+  configurable intervals **only if** no genuine inbound reply and `followups_sent < max`. A real
+  reply sets thread `replied` and stops the sequence. Generated follow-ups re-enter `email_queue`.
+- **Reply draft**: on `positive`/`question`, generate a contextual draft (loads prior thread +
+  research + contact history) into `outreach_messages` as type `reply_draft`, status `draft`,
+  surfaced for manual send only.
+
+---
+
+## 9. Notifications
+
+- Domain services emit events (`InternshipDiscovered`, `WorkEmailFound`, `PositiveReply`,
+  `FollowupDue`, `InterviewScheduled`, `QueuePausedByReply`, `SendingAutoPaused`).
+- `notifications` domain renders per-channel templates and dispatches via `notify/*` adapters
+  (Telegram, Discord, email). Each event type × channel is toggleable in settings; failures retry
+  with backoff and are recorded.
+- **Workflow-level** alerts (a n8n workflow failed, a stage returned `failed`) are handled by n8n's
+  own Telegram/Discord nodes — that is orchestration health, not a domain event.
+
+---
+
+## 10. Scheduling responsibilities
+
+| Cadence | Owner | Job |
+|---|---|---|
+| Daily 09:00 | **n8n** | discovery → (research → contact-discovery → outreach-gen) → daily-report |
+| Every ~15 min | **n8n** | reply-scan (if Pub/Sub disabled), followups sweep |
+| Sunday | **n8n** | weekly-analytics |
+| Every 2–5 min | **Celery Beat** | drain `email_queue` (send due, respect caps/window/cooldown) |
+| Hourly | **Celery Beat** | renew Gmail watch if near expiry, retry `failed` transient items, recompute cooldowns |
+| On demand | UI / CLI | any stage, via the same endpoints n8n uses |
+
+Rationale: business cadence is visible and editable in n8n; the tight send-dispatch loop and
+infra upkeep must keep working even if n8n is down, so they live in Beat `[ADR-005]`.
+
+---
+
+## 11. Communication flow (request lifecycle examples)
+
+**Nightly discovery (n8n-driven)**
+```
+n8n cron → POST /api/v1/pipeline/stages/discovery:run  (Authorization: service token)
+        → backend creates pipeline_run, enqueues Celery fan-out over enabled providers
+        → returns {run_id, status: "running"}
+n8n polls GET /api/v1/pipeline/runs/{run_id} → {status: "success", stats:{new: 8}, next:["research"]}
+n8n branch: stats.new > 0 → POST /pipeline/stages/research:run ... etc.
+n8n final → POST /pipeline/stages/daily-report:run → backend sends Telegram/Discord summary
+```
+
+**Manual approval (UI-driven)**
+```
+User opens Review queue → GET /api/v1/email-queue?status=waiting_approval
+Edits body → PATCH /api/v1/outreach/{id}
+Approves → POST /api/v1/email-queue/{id}/approve
+        → service: status → scheduled, scheduled_for computed (window + cooldown)
+Celery drain loop later picks it up → Gmail send → email_events + status sent
+```
+
+**Inbound reply**
+```
+Gmail → Pub/Sub → POST /api/v1/webhooks/gmail → enqueue sync_gmail_history
+Celery: history.list → new message on known thread → upsert thread + inbound_message
+      → classify intent → positive → thread.replied
+      → move company's non-terminal queue rows → waiting_cooldown (reply_pause)
+      → emit PositiveReply → Telegram notification with "resume / cancel queue" actions
+      → generate reply_draft
+```
+
+---
+
+## 12. Cross-cutting concerns
+
+- **Config**: `pydantic-settings`, 12-factor env vars; secrets via env / Supabase; no secrets in
+  repo. Runtime-tunable knobs (caps, weights, enabled providers, prompt versions) live in the
+  `settings` table and are hot-reloaded per request.
+- **Auth**: Supabase Auth for the single user's UI session (JWT verified by backend). n8n → backend
+  uses a static **service token** with a restricted scope (pipeline + webhooks only). Gmail Pub/Sub
+  webhook verified by shared secret + Google JWT.
+- **Observability**: structlog JSON logs with a `correlation_id` propagated from n8n through
+  services and Celery tasks; `/health` (liveness) and `/health/ready` (DB + Redis + Gmail token);
+  `pipeline_runs`/`stage_runs` are the functional audit trail; optional OpenTelemetry export.
+- **Error handling**: typed domain exceptions → `problem+json`; external calls wrapped with
+  timeout + retry (tenacity) + circuit breaker; non-fatal per-item errors collected in
+  `StageResult.errors`, fatal ones fail the stage for n8n to retry.
+- **Idempotency keys**: `Idempotency-Key` header honored on `POST /outreach/generate` and
+  `/email-queue/{id}/send-now`.
+- **Data protection**: `suppression_list`; `DELETE /contacts/{id}` performs hard erasure +
+  tombstone; configurable retention job purges stale un-engaged contacts; `raw_payload` jsonb
+  retention capped.
+- **Testing**: fakes for every integration; provider contract tests against recorded fixtures
+  (VCR-style); the pipeline is exercised end-to-end via the CLI with all integrations faked, so CI
+  needs no n8n and no network.
+
+---
+
+## 13. Deployment
+
+```
+docker compose:
+  api       (FastAPI / uvicorn)
+  worker    (Celery)
+  beat      (Celery Beat)
+  redis
+  web       (Next.js)
+  n8n       (orchestrator; own volume for workflows + credentials)
+  # Postgres is Supabase (managed, external)
+```
+
+Environments: local (compose, all fakes optional), staging, prod (Railway or a VPS running the
+same compose file). Alembic migrations run as a release step. n8n workflows are version-controlled
+as exported JSON in `infra/n8n/` and imported on deploy.
+
+---
+
+## 14. Known risks / open questions
+
+Tracked in `DECISIONS.md` §Open Questions. Highlights:
+
+1. **Contact email discovery legality** — pattern-guessing + third-party enrichment carries
+   GDPR/CAN-SPAM exposure. Mitigation: verify-before-send, suppression list, opt-out line, EU
+   contact handling flag. Needs a firm policy decision.
+2. **Gmail account risk** — even guarded bulk sending can get a personal Gmail flagged. Consider a
+   dedicated Workspace domain for outreach.
+3. **VC portfolio scrapers are brittle** — per-fund HTML changes. Mitigation: config-driven
+   extractors + contract tests + graceful per-provider failure.
+4. **n8n as scheduler is a single point of failure for discovery** — acceptable (discovery can
+   catch up next run); sending does not depend on it.
+5. **Personalization score is subjective** — needs a small labelled eval set to tune the rubric.

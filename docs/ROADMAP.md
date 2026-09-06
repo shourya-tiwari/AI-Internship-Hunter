@@ -1,0 +1,409 @@
+# ROADMAP.md
+
+Development roadmap for **AI Internship Hunter**. Foundations first, then one vertical feature
+slice per milestone. Each milestone is independently testable and leaves the system in a working,
+deployable state.
+
+Status legend: ☐ not started · ◐ in progress · ☑ done. Detailed checklists live in
+[`TASKS.md`](./TASKS.md).
+
+---
+
+## Guiding sequencing principles
+
+1. **Walking skeleton before features** — infra, config, DB, auth, CI, and a deployable shell come
+   first (M0).
+2. **Data model before automation** — companies/contacts/jobs must exist and be manageable by hand
+   before anything populates them automatically (M1).
+3. **Read before write** — discover and research (safe, reversible) before generating and sending
+   outreach (irreversible, account risk).
+4. **Manual before autonomous** — manual approval sending (M6) is proven before bulk automation
+   (M7).
+5. **Every milestone ships** — no milestone leaves `main` broken; each has a demo and a test bar.
+
+---
+
+## Phase A — Foundations
+
+### M0 — Walking skeleton
+**Goal:** an empty but deployable system: FastAPI + Postgres + worker + Next.js + n8n all boot,
+talk to each other, and pass CI.
+
+**Scope**
+- Monorepo layout (`backend/`, `frontend/`, `infra/`, `docs/`).
+- FastAPI app factory, config (`pydantic-settings`), structured logging, `/health*`, problem+json
+  error handler, correlation-id middleware.
+- Supabase project; SQLAlchemy + Alembic; baseline migration (extensions + `profile` + `settings`
+  + `oauth_tokens` tables); seed defaults.
+- Supabase Auth wired; `GET /me`; service-token auth dependency for n8n.
+- Celery + Redis + Beat containers; a no-op scheduled task proving the loop.
+- Next.js + Tailwind + shadcn/ui; auth login; empty dashboard shell calling `/me` and
+  `/dashboard/summary` (stub).
+- `docker-compose.yml` with all services; one n8n "ping backend" workflow exported to `infra/n8n/`.
+- CI: lint (ruff, mypy, eslint), test (pytest, vitest), build images, run migrations against a
+  throwaway Postgres.
+- `app.cli` skeleton (`python -m app.cli --help`).
+
+**Dependencies:** none.
+
+**Completion criteria**
+- `docker compose up` → all 6 services healthy; `/health/ready` green.
+- CI passes on a PR; images build.
+- Logging in from the UI shows the empty dashboard.
+- n8n workflow hits `/health` on a 5-min cron and succeeds.
+
+---
+
+## Phase B — Data core
+
+### M1 — Companies, contacts, jobs (manual)
+**Goal:** full CRUD + manual entry + deduplication for the core entities, visible in the UI.
+
+**Scope**
+- Models/migrations: `companies`, `company_sources`, `jobs`, `contacts`, `suppression_list`,
+  `applications` (+ `application_stage_history`).
+- Repositories + services + routers for companies/jobs/contacts (list/filter/paginate, get,
+  create, patch, soft-delete).
+- **Dedup service**: domain normalization (publicsuffix), fuzzy name match (pg_trgm), LinkedIn-URL
+  match, contact name+company match. Reusable by discovery later.
+- Company scoring rubric (deterministic) + `priority` assignment.
+- UI: companies list (filters, sort), company detail (tabs: overview / jobs / contacts /
+  research-stub / threads-stub), manual "add company" and "add contact" forms.
+- `applications` auto-created when a company reaches `ready`; pipeline board (read-only).
+
+**Dependencies:** M0.
+
+**Completion criteria**
+- Add a company by hand → appears in list; adding a near-duplicate is detected and merged/blocked.
+- Add contacts to a company; role auto-classified into `role_category`.
+- Filter companies by `ai_domain` / `priority` / `has_internships`.
+- Unit tests for dedup edge cases (subdomains, `www`, trailing slash, casing, accented names).
+
+---
+
+## Phase C — Discovery
+
+### M2 — Discovery provider framework + core providers
+**Goal:** a scheduled n8n workflow that ingests companies + jobs from structured sources, with
+zero duplicates.
+
+**Scope**
+- `SourceProvider` protocol, provider `registry`, polite base HTTP client (rate limit, backoff,
+  robots.txt, ETag cache).
+- Providers: `greenhouse`, `lever`, `ashby`, `yc`, `rss`, `careers_page` (heuristic +
+  per-domain overrides), `vc_portfolio` (config-driven, ship 2–3 funds).
+- `pipelines/discovery.py`: fan-out → normalize → dedup → score → persist; per-provider
+  `stage_runs`; partial-failure tolerance.
+- Job classifier: `is_internship` / `is_early_career` from title + description (rules, optional
+  cheap LLM assist).
+- Endpoints: `POST /pipeline/stages/discovery:run`, `GET /pipeline/runs*`,
+  `GET/PATCH /pipeline/providers*`.
+- n8n workflow `daily-discovery`: cron 09:00 → trigger → poll → branch on `stats.new`.
+- UI: providers admin page (enable/disable, config, last-run stats); discovery run history.
+
+**Dependencies:** M1 (entities + dedup).
+
+**Completion criteria**
+- Manual `discovery:run` with 4+ providers enabled ingests real companies + internship jobs.
+- Re-running the same day creates **0** new rows (`skipped_dupe` == found).
+- One provider throwing does not fail the run; its `stage_run` is `failed` with a message.
+- n8n `daily-discovery` runs end-to-end on schedule and reports to `pipeline_runs`.
+- Provider contract tests pass against recorded fixtures (no network in CI).
+
+---
+
+## Phase D — Research
+
+### M3 — AI company research
+**Goal:** every discovered company gets structured, grounded research + a "Why this company"
+brief, with cost tracked and caching in place.
+
+**Scope**
+- `LLMProvider` abstraction, `router.py` (OpenAI ↔ OpenRouter, model-per-task, fallback).
+- Versioned prompt templates; `llm_calls` ledger + response cache (`cache_key`).
+- Context builder: fetch site text + job descriptions + light news lookup, pass with source URLs.
+- `pipelines/research.py`: select companies needing research (new or stale), generate, validate
+  (Pydantic + one repair retry), persist `company_research` (+ `company_research_versions`),
+  promote hot fields (stack, ai_domains) to `companies`.
+- "Why this company" generator (subset prompt, bullets).
+- Monthly AI budget guard in `settings`; stage refuses when exceeded, notifies.
+- Endpoints: `POST /companies/{id}/research`, `GET /companies/{id}/research`,
+  `POST /pipeline/stages/research:run`, `GET /analytics/ai-spend`.
+- n8n: extend `daily-discovery` → on new companies, call `research:run`.
+- UI: research tab renders the structured sections + sources + regenerate button; AI-spend widget.
+
+**Dependencies:** M2.
+
+**Completion criteria**
+- Trigger research on a company → valid structured record stored, sources populated.
+- Re-trigger without changes → **cache hit**, `cost_usd` not incremented.
+- Malformed model output → repaired or stage item `failed`; no partial record stored.
+- Budget cap set low → stage halts and emits `sending_auto_paused`-style notification.
+
+---
+
+## Phase E — Contacts
+
+### M4 — Automated contact discovery + email resolution
+**Goal:** for a researched company, find engineering decision-makers and resolve/verify a
+contactable email.
+
+**Scope**
+- Enrichment adapters behind `EnrichmentProvider`: `pattern_guess` (first/last @ domain patterns
+  + MX/SMTP check), optional `hunter`, optional `apollo` (config-gated).
+- Contact discovery pipeline: gather candidates (careers/about/team pages, job postings, public
+  sources), classify `role_category` + `seniority`, score, dedup, persist.
+- Email verification: syntax → MX → SMTP probe (where safe) → `email_status`
+  (`guessed`/`verified`/`risky`/`bounced`) + confidence.
+- Suppression-list enforcement at write time.
+- Endpoints: `POST /companies/{id}/contacts:discover`, `POST /contacts/{id}/verify-email`,
+  `POST /pipeline/stages/contact-discovery:run`.
+- n8n: `daily-discovery` → after research, `contact-discovery:run`.
+- UI: contacts tab shows confidence + email status badges; manual override.
+
+**Dependencies:** M3 (needs company domain + research context for prioritization).
+
+**Completion criteria**
+- Run contact discovery on 5 researched companies → decision-makers found for the majority,
+  correctly categorized.
+- Pattern-guessed emails get an MX/SMTP verification pass and a confidence score.
+- A suppressed domain yields contacts but **no** eligible email.
+- GDPR: `DELETE /contacts/{id}` hard-erases and suppresses.
+
+---
+
+## Phase F — Outreach generation
+
+### M5 — Personalized outreach + resume matching + scoring
+**Goal:** generate cold email, LinkedIn request, and follow-ups for a contact, with the best
+resume attached and a personalization score.
+
+**Scope**
+- `resumes` table + upload endpoints + Supabase Storage.
+- Resume matcher: company `ai_domains`/stack + job → resume `key` (fallback = default).
+- Outreach generator: inputs = research + "why this company" + contact role + profile + projects;
+  outputs typed per `outreach_type`; prompt-versioned.
+- Personalization scorer (LLM-as-judge, fixed rubric) → `personalization_score` +
+  `score_breakdown`; below threshold flags for regeneration.
+- `outreach_messages` lifecycle (`draft`/`approved`/`rejected`/`superseded`); one active per
+  `(company, contact, type)`; regenerate supersedes.
+- Endpoints: `/outreach*`, `/resumes*`, `POST /pipeline/stages/outreach-gen:run`.
+- n8n: pipeline tail → `outreach-gen:run` for `ready` companies with eligible contacts.
+- UI: review screen — rendered email, score with per-check breakdown, edit body, change resume,
+  regenerate with instructions.
+
+**Dependencies:** M3, M4.
+
+**Completion criteria**
+- Generate a full set (cold + 2 follow-ups + LinkedIn) for a contact; each references product,
+  domain, role, and a real research fact.
+- Robotics-profile company → robotics resume auto-selected; LLM company → LLM resume.
+- Editing the body re-scores; regenerate supersedes the prior draft (history kept).
+- Low-score email is visibly flagged.
+
+---
+
+## Phase G — Sending
+
+### M6 — Email queue + Gmail sending (Manual Approval mode)
+**Goal:** approve a drafted email in the UI and have it sent via Gmail on a safe schedule, fully
+audited. Manual mode is the default.
+
+**Scope**
+- Gmail OAuth connect flow; `oauth_tokens` (encrypted); token refresh.
+- `email_queue` + `email_events`; state machine in `domains/email/service.py`.
+- Dispatcher (`drain_email_queue` Beat task): global pause → caps → sending window → due rows →
+  row lock → suppression recheck → Gmail send (with resume attachment) → events → `sent`; retry
+  with backoff → `failed`.
+- Safety config in `settings` (`daily_cap`, `hourly_cap`, `window`, `global_paused`).
+- Endpoints: `/email-queue*` (approve, send-now, cancel, reschedule, pause/resume, status).
+- n8n: no send orchestration (Beat owns it); n8n only surfaces "N items waiting approval" in the
+  daily report.
+- UI: approval queue, per-item audit timeline, global pause switch, "send now".
+
+**Dependencies:** M5.
+
+**Completion criteria**
+- Approve an email → it sends within the next window, respecting caps; `email_events` shows the
+  full trail; `gmail_thread_id` recorded.
+- Global pause stops all sending immediately; resume continues.
+- Send outside the window → deferred, not sent.
+- Gmail failure → retried, then `failed` with error; no duplicate send.
+- `send-now` bypasses window/cooldown but not suppression or global pause.
+
+---
+
+### M7 — Bulk Automation mode + company cooldown
+**Goal:** opt-in bulk outreach that schedules many emails responsibly — randomized timing, caps,
+one contact per company per cooldown, never dropping anything.
+
+**Scope**
+- `mode = bulk` path: on enqueue, spread `scheduled_for` across upcoming windows with random gaps
+  (`min_gap_seconds`..`max_gap_seconds`); enforce `per_company_cooldown_days` so siblings go to
+  `waiting_cooldown`.
+- `companies.cooldown_until` + recompute job; cooldown never discards, only delays.
+- Warmup ramp for `daily_cap`.
+- Bounce/spam signal handling: bounce → contact `bounced` + suppression; rolling bounce-rate over
+  threshold → auto global pause + notify.
+- `settings.outreach.default_mode` (default `manual`); per-company/priority mode override.
+- UI: bulk enqueue action with a preview of the projected send schedule; cooldown visibility on
+  the company; queue reorder.
+
+**Dependencies:** M6.
+
+**Completion criteria**
+- Bulk-enqueue 20 contacts across 8 companies → sends are randomized, within caps, one per
+  company per cooldown window; the rest sit in `waiting_cooldown` and later promote automatically.
+- Simulated bounce adds suppression and (over threshold) triggers auto-pause.
+- Emergency stop halts a bulk run mid-flight; resume picks up where it left off.
+- No email is ever dropped due to cooldown (assert queue count conservation).
+
+---
+
+## Phase H — Replies & follow-ups
+
+### M8 — Reply detection, thread tracking, follow-up automation
+**Goal:** inbound replies are detected, classified, and drive status + follow-up behavior;
+follow-ups stop on a real reply; a company reply pauses that company's queue.
+
+**Scope**
+- Gmail `users.watch` + Pub/Sub → `/webhooks/gmail` → `sync_gmail_history` (Celery); polling
+  fallback; watch renewal in Beat.
+- `threads` + `inbound_messages`; thread↔queue matching by `gmail_thread_id`.
+- Intent classifier (rules first, cheap LLM) + `is_auto_reply` (OOO) detection.
+- Follow-up scheduler: `follow_up_1`/`follow_up_2` at configured gaps only if no genuine reply and
+  under `max_followups`; generated follow-ups re-enter `email_queue`.
+- Reply-aware sequencing: genuine inbound on a company → that company's non-terminal queue rows →
+  `waiting_cooldown(reply_pause)` + `PositiveReply`/`QueuePausedByReply` notification with
+  resume/cancel actions.
+- Reply draft generation (`reply_draft`) on positive/question intent.
+- Endpoints: `/threads*`, `reply-scan:run`, `followups:run`.
+- n8n: 15-min `reply-scan` (if Pub/Sub off) + `followups` sweep.
+- UI: conversations view, thread timeline, resume/cancel queue, reply-draft review.
+
+**Dependencies:** M6 (M7 optional but recommended).
+
+**Completion criteria**
+- Simulated inbound reply on a sent thread → thread `replied`, follow-ups cancelled, company
+  queue paused, notification fired, reply draft created.
+- OOO auto-reply → no pause, follow-up timer unaffected, thread stays `awaiting_reply`.
+- No reply after gap → `follow_up_1` generated and queued; after second gap → `follow_up_2`;
+  then thread `closed (max_followups)`.
+- `resume-queue` moves paused rows back to `scheduled`.
+
+---
+
+## Phase I — Notifications & reporting
+
+### M9 — Smart notifications
+**Goal:** the user is proactively notified of the events that matter, on Telegram/Discord/email.
+
+**Scope**
+- Domain event bus; `notifications` table; `notify/*` adapters (telegram, discord, email_channel)
+  with retry.
+- Event → channel routing configurable in `settings`; per-event toggles.
+- Events: `internship_discovered`, `new_company` (high priority only), `engineering_contact_found`,
+  `work_email_found`, `followup_due`, `interview_scheduled`, `positive_reply`,
+  `queue_paused_by_reply`, `sending_auto_paused`.
+- Endpoints: `/notifications*`, `/notifications:test`.
+- n8n handles workflow-health alerts via its own nodes (separate from domain events).
+
+**Dependencies:** M8 for the richest events; can start after M2.
+
+**Completion criteria**
+- Each event type delivers to its configured channel(s); toggles respected.
+- Delivery failure retries then marks `failed`; visible in `/notifications`.
+- `notifications:test` posts to each channel.
+
+---
+
+### M10 — Daily intelligence report, weekly analytics, dashboard
+**Goal:** the morning report, the Sunday analytics rollup, and a dashboard that matches the spec's
+Feature 8.
+
+**Scope**
+- `daily_reports` / `weekly_reports` (idempotent on period key); markdown renderer.
+- `pipelines/reporting.py`: aggregate the day's discovery/contacts/emails/replies/interviews;
+  weekly adds reply/interview/offer rates, best subject line, best template, top converting
+  category, follow-up + prioritize lists.
+- Dashboard aggregates: `/dashboard/summary`, `/analytics/funnel`, `/analytics/weekly`,
+  `/analytics/ai-spend`.
+- n8n: `daily-report` at end of the morning workflow; `weekly-analytics` Sunday.
+- UI: dashboard (companies/contacts/emails/interviews/rates), funnel chart, report viewer.
+
+**Dependencies:** M2–M8 (needs real pipeline data to aggregate).
+
+**Completion criteria**
+- Daily report generated once per day, delivered via notifications, viewable in UI; re-run same
+  day does not duplicate.
+- Weekly report shows all spec'd metrics with correct math against seeded data.
+- Dashboard numbers reconcile with raw table counts.
+
+---
+
+## Phase J — Hardening & release
+
+### M11 — Production hardening
+**Goal:** the system is resilient, compliant, observable, and deployable by one command.
+
+**Scope**
+- Retry/backoff/circuit-breaker audit on every external call; dead-letter for exhausted Celery
+  tasks + a requeue tool.
+- Rate limiting on the API; `Idempotency-Key` coverage verified.
+- GDPR: data-retention purge job (stale un-engaged contacts, capped `raw_payload`), erasure test.
+- Deliverability: SPF/DKIM/DMARC checklist, warmup schedule doc, unsubscribe/opt-out line in
+  templates, suppression enforcement test.
+- Observability: OpenTelemetry export, dashboards for queue depth / send rate / AI spend / error
+  rate; alerts.
+- Backups (Supabase PITR), disaster-recovery runbook, secret rotation doc.
+- Load test the dispatcher + discovery fan-out; security review (`/security-review`).
+- One-command deploy (compose + migration release step) to Railway/VPS; n8n workflow import
+  automation.
+
+**Dependencies:** M0–M10.
+
+**Completion criteria**
+- Kill Redis mid-run → system recovers, no lost/duplicated sends.
+- Erasure request removes all trace of a contact within the SLA.
+- Security review has no unresolved high findings.
+- Fresh environment brought up + seeded + first discovery run green from a single documented
+  command sequence.
+
+---
+
+## Phase K — Future (post-v1, behind the same interfaces)
+
+Not scheduled. Each is additive and must not require core changes.
+
+- LinkedIn / Wellfound discovery providers (if a compliant path exists).
+- Chrome extension for one-click company capture (`POST /companies`).
+- Calendar integration for interview scheduling.
+- Resume version management UI + A/B testing of templates/subject lines.
+- Multi-language outreach.
+- Referral discovery via alumni networks.
+- ATS resume-optimization suggestions.
+- Interview prep generator per company/role.
+- Voice briefing of the daily report.
+- Multi-user / multi-tenant (adds `user_id` + RLS) — only if the project is ever shared.
+
+---
+
+## Milestone dependency graph
+
+```
+M0 → M1 → M2 → M3 → M4 → M5 → M6 → M7
+                          M6 → M8 → M10
+                     M2 ┄→ M9  (richer after M8)
+          M3..M8 → M10
+M0..M10 → M11
+M2/M11 → M12 (future providers)
+```
+
+## Definition of Done (every milestone)
+
+- Code merged to `main`, CI green, images build.
+- Unit + integration tests for the new slice; external integrations faked in CI.
+- Docs updated in the **same PR**: `TASKS.md` boxes checked, `ARCHITECTURE.md` / `DATABASE.md` /
+  `API_SPEC.md` reflect reality, a new `DECISIONS.md` ADR if a non-trivial choice was made.
+- Manual demo of the completion criteria recorded (screenshots or a short note in the PR).
+- `docker compose up` from clean still works.
