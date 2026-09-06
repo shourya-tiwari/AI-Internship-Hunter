@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboard, Building2, Inbox, MessageSquare, KanbanSquare, Settings } from "lucide-react";
+import { Briefcase, Building2, LayoutDashboard, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -11,10 +11,8 @@ import { useAuth } from "@/lib/auth";
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/companies", label: "Companies", icon: Building2 },
-  { href: "/queue", label: "Queue", icon: Inbox },
-  { href: "/conversations", label: "Conversations", icon: MessageSquare },
-  { href: "/pipeline", label: "Pipeline", icon: KanbanSquare },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/contacts", label: "Contacts", icon: Users },
+  { href: "/jobs", label: "Jobs", icon: Briefcase },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -34,18 +32,21 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="grid min-h-screen grid-cols-[220px_1fr]">
       <aside className="flex flex-col gap-1 border-r border-border p-4">
         <div className="px-2 pb-4 text-sm font-semibold">AI Internship Hunter</div>
-        {NAV.map(({ href, label, icon: Icon }) => (
+        {NAV.map(({ href, label, icon: Icon }) => {
+          const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+          return (
           <Link
             key={href}
             href={href}
             className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm ${
-              pathname === href ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted"
+              active ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted"
             }`}
           >
             <Icon size={16} />
             {label}
           </Link>
-        ))}
+          );
+        })}
         <div className="mt-auto pt-4">
           <Button variant="outline" className="w-full" onClick={() => void signOut()}>
             Sign out

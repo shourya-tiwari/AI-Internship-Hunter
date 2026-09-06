@@ -7,3 +7,6 @@ build/
 next-env.d.ts
 *.tsbuildinfo
 coverage/
+
+# local build log
+build.log
