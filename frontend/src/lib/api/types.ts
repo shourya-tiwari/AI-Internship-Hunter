@@ -176,13 +176,7 @@ export const ROLE_CATEGORIES: RoleCategory[] = [
   "recruiter",
   "other",
 ];
-export const EMAIL_STATUSES: EmailStatus[] = [
-  "unknown",
-  "guessed",
-  "verified",
-  "risky",
-  "bounced",
-];
+export const EMAIL_STATUSES: EmailStatus[] = ["unknown", "guessed", "verified", "risky", "bounced"];
 export const EMPLOYMENT_TYPES = [
   "full-time",
   "part-time",

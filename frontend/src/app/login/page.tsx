@@ -43,7 +43,9 @@ export default function LoginPage() {
       <Card className="w-full max-w-sm">
         <h1 className="text-lg font-semibold">Sign in</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {mode === "supabase" ? "Use your Supabase account." : "Development mode — paste the owner token."}
+          {mode === "supabase"
+            ? "Use your Supabase account."
+            : "Development mode — paste the owner token."}
         </p>
 
         <form onSubmit={onSubmit} className="mt-4 space-y-3">

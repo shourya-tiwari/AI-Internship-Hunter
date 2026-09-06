@@ -25,7 +25,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [loading, token, router]);
 
   if (loading || !token) {
-    return <div className="grid min-h-screen place-items-center text-muted-foreground">Loading…</div>;
+    return (
+      <div className="grid min-h-screen place-items-center text-muted-foreground">Loading…</div>
+    );
   }
 
   return (
@@ -35,16 +37,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
           return (
-          <Link
-            key={href}
-            href={href}
-            className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm ${
-              active ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            <Icon size={16} />
-            {label}
-          </Link>
+            <Link
+              key={href}
+              href={href}
+              className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm ${
+                active ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              <Icon size={16} />
+              {label}
+            </Link>
           );
         })}
         <div className="mt-auto pt-4">

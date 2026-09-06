@@ -88,9 +88,7 @@ export default function CompaniesPage() {
         />
       </div>
 
-      {list.query.isError && (
-        <p className="text-sm text-red-500">Failed to load companies.</p>
-      )}
+      {list.query.isError && <p className="text-sm text-red-500">Failed to load companies.</p>}
 
       {rows.length === 0 && !list.query.isLoading ? (
         <EmptyState>No companies yet. Add one to get started.</EmptyState>
@@ -145,9 +143,7 @@ export default function CompaniesPage() {
         </Table>
       )}
 
-      {list.query.data && (
-        <Pagination meta={list.query.data.meta} onPageChange={list.setPage} />
-      )}
+      {list.query.data && <Pagination meta={list.query.data.meta} onPageChange={list.setPage} />}
 
       {creating && (
         <FormDialog

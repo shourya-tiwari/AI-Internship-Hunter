@@ -40,6 +40,10 @@ no public release cadence yet; each milestone lands on `main` behind a PR.
   "no cross-domain repository/router" rule is now a review guideline (a domain may reuse
   another's models / service).
 - mypy relaxes its strictest rules for `tests/*` only.
+- Frontend linting switched from the deprecated `next lint` / `eslint-config-next` to
+  `prettier --check` + `tsc --noEmit`. `eslint-config-next` transitively pulled a broken
+  optional wasm dependency chain (`@unrs/resolver-binding-wasm32-wasi` → `@emnapi/*`) that
+  made `npm ci` fail; a proper flat-config ESLint setup can be added back in hardening.
 
 **Deferred out of M1** (see ADR-022)
 - `applications` lifecycle table + pipeline board — no data until outreach exists (M5+).

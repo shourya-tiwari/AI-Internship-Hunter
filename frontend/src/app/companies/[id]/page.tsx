@@ -108,11 +108,7 @@ export default function CompanyDetailPage() {
             <Button variant="outline" onClick={() => setEditing(true)}>
               Edit
             </Button>
-            <Button
-              variant="outline"
-              className="text-red-500"
-              onClick={() => setDeleting(true)}
-            >
+            <Button variant="outline" className="text-red-500" onClick={() => setDeleting(true)}>
               Delete
             </Button>
           </div>
@@ -153,7 +149,15 @@ export default function CompanyDetailPage() {
             <dl className="space-y-2 text-sm">
               <Row
                 label="Website"
-                value={c.website ? <a href={c.website} className="hover:underline">{c.website}</a> : "—"}
+                value={
+                  c.website ? (
+                    <a href={c.website} className="hover:underline">
+                      {c.website}
+                    </a>
+                  ) : (
+                    "—"
+                  )
+                }
               />
               <Row label="Careers" value={c.careers_url ?? "—"} />
               <Row label="LinkedIn" value={c.linkedin_url ?? "—"} />

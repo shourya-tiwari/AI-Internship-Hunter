@@ -8,9 +8,7 @@ const base =
   "focus-visible:ring-primary disabled:opacity-50";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
-  ({ className, ...props }, ref) => (
-    <input ref={ref} className={cn(base, className)} {...props} />
-  ),
+  ({ className, ...props }, ref) => <input ref={ref} className={cn(base, className)} {...props} />,
 );
 Input.displayName = "Input";
 

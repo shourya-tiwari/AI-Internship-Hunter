@@ -16,11 +16,7 @@ export function Pagination({ meta, onPageChange }: PaginationProps) {
         {total} result{total === 1 ? "" : "s"}
       </span>
       <div className="flex items-center gap-2">
-        <Button
-          variant="outline"
-          disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
-        >
+        <Button variant="outline" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
           Previous
         </Button>
         <span>

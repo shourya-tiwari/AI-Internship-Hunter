@@ -3,9 +3,7 @@ import type { HTMLAttributes, LabelHTMLAttributes, ThHTMLAttributes } from "reac
 import { cn } from "@/lib/utils";
 
 export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElement>) {
-  return (
-    <label className={cn("text-sm font-medium text-foreground", className)} {...props} />
-  );
+  return <label className={cn("text-sm font-medium text-foreground", className)} {...props} />;
 }
 
 export function Badge({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {

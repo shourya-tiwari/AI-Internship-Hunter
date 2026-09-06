@@ -140,9 +140,7 @@ export default function ContactsPage() {
         </Table>
       )}
 
-      {list.query.data && (
-        <Pagination meta={list.query.data.meta} onPageChange={list.setPage} />
-      )}
+      {list.query.data && <Pagination meta={list.query.data.meta} onPageChange={list.setPage} />}
 
       {creating && (
         <FormDialog

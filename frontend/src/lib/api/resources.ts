@@ -45,10 +45,7 @@ export function companyContacts(
   companyId: string,
   params: Query = {},
 ): Promise<Page<Contact>> {
-  return apiFetch<Page<Contact>>(
-    `/api/v1/companies/${companyId}/contacts${qs(params)}`,
-    { token },
-  );
+  return apiFetch<Page<Contact>>(`/api/v1/companies/${companyId}/contacts${qs(params)}`, { token });
 }
 
 export function companyJobs(
