@@ -1,0 +1,39 @@
+[
+  {
+    "id": 900,
+    "slug": "delta-ai",
+    "name": "Delta AI",
+    "website": "https://delta.ai",
+    "all_locations": "Bangalore, India; Remote",
+    "one_liner": "LLM tooling for enterprises",
+    "long_description": "We build RAG pipelines.",
+    "team_size": 8,
+    "industry": "B2B",
+    "tags": ["Artificial Intelligence", "Generative AI", "Developer Tools"],
+    "batch": "W24",
+    "status": "Active",
+    "url": "https://www.ycombinator.com/companies/delta-ai"
+  },
+  {
+    "id": 901,
+    "slug": "epsilon",
+    "name": "Epsilon",
+    "website": "https://epsilon.com",
+    "all_locations": "New York",
+    "one_liner": "Computer vision for retail",
+    "team_size": 40,
+    "tags": ["Computer Vision", "Machine Learning"],
+    "batch": "S23",
+    "status": "Active",
+    "url": "https://www.ycombinator.com/companies/epsilon"
+  },
+  {
+    "id": 902,
+    "slug": "zombie-co",
+    "name": "Zombie Co",
+    "team_size": 0,
+    "tags": ["AI"],
+    "batch": "W20",
+    "status": "Inactive"
+  }
+]

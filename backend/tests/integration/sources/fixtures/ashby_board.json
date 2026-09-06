@@ -1,0 +1,26 @@
+{
+  "name": "Gamma Labs",
+  "jobs": [
+    {
+      "id": "job_1",
+      "title": "ML Infrastructure Intern",
+      "jobUrl": "https://jobs.ashbyhq.com/gamma/job_1",
+      "location": "San Francisco, CA",
+      "isRemote": false,
+      "employmentType": "Intern",
+      "descriptionPlain": "Ray and Kubernetes.",
+      "publishedAt": "2026-08-10T00:00:00Z",
+      "department": "Infrastructure",
+      "team": "Platform"
+    },
+    {
+      "id": "job_2",
+      "title": "Product Designer",
+      "applyUrl": "https://jobs.ashbyhq.com/gamma/job_2/apply",
+      "location": "Remote",
+      "isRemote": true,
+      "employmentType": "FullTime",
+      "publishedAt": "2026-06-01T00:00:00Z"
+    }
+  ]
+}
