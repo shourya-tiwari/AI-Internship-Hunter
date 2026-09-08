@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
+import { AiSpendWidget } from "@/components/ai-spend-widget";
 import { AppShell } from "@/components/app-shell";
 import { Card, CardTitle, CardValue } from "@/components/ui/card";
 import { apiData } from "@/lib/api";
@@ -60,9 +61,13 @@ export default function DashboardPage() {
         ))}
       </section>
 
+      <section className="mt-6 grid gap-4 lg:grid-cols-2">
+        <AiSpendWidget />
+      </section>
+
       <p className="mt-8 text-sm text-muted-foreground">
-        Automated discovery, research and outreach arrive in later milestones (see{" "}
-        <code>docs/ROADMAP.md</code>). For now, manage the data by hand.
+        Automated contact discovery and outreach arrive in later milestones (see{" "}
+        <code>docs/ROADMAP.md</code>). Discovery and AI research run now.
       </p>
     </AppShell>
   );

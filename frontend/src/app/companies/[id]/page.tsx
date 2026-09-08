@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { CompanyResearchPanel } from "@/components/company-research";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog, type FieldSpec } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
@@ -32,7 +33,7 @@ import {
 } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
 
-type Tab = "overview" | "jobs" | "contacts";
+type Tab = "overview" | "research" | "jobs" | "contacts";
 
 const COMPANY_FIELDS: FieldSpec[] = [
   { name: "name", label: "Name", type: "text", required: true },
@@ -116,7 +117,7 @@ export default function CompanyDetailPage() {
       </header>
 
       <nav className="mb-4 flex gap-4 border-b border-border text-sm">
-        {(["overview", "jobs", "contacts"] as Tab[]).map((t) => (
+        {(["overview", "research", "jobs", "contacts"] as Tab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -168,6 +169,8 @@ export default function CompanyDetailPage() {
           </Card>
         </div>
       )}
+
+      {tab === "research" && c && <CompanyResearchPanel companyId={id} />}
 
       {tab === "jobs" && (
         <>
