@@ -33,15 +33,29 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # -- Discovery providers (ADR-008 / ADR-011) -----------------------------
     "providers.enabled": ["greenhouse", "lever", "ashby", "yc"],
     "providers.config": {},
-    # -- AI (ADR-010) -----------------------------------------------------------
+    # -- AI (ADR-010 / ADR-025) -----------------------------------------------
     "ai.monthly_budget_usd": 20,
     "ai.personalization_threshold": 70,
     "ai.prompt_versions": {},
     "ai.model_routing": {
         "research": "openai:gpt-4o",
+        "why_company": "openai:gpt-4o-mini",
         "score": "openai:gpt-4o-mini",
         "classify": "openai:gpt-4o-mini",
     },
+    "ai.model_fallback": {
+        "research": "openrouter:openai/gpt-4o",
+        "why_company": "openrouter:openai/gpt-4o-mini",
+    },
+    # Per-model price overrides ({"<model>": [in_per_1m, out_per_1m]}); empty = use the
+    # built-in table in integrations/llm/pricing.py.
+    "ai.model_prices": {},
+    "ai.max_retries": 2,
+    # A company is re-researched when its research is older than this or its prompt
+    # version changed.
+    "ai.research_stale_days": 30,
+    "ai.research_batch_limit": 25,
+    "ai.news_lookup_enabled": True,
     # -- Company scoring rubric weights (0-1) --------------------------------
     "scoring.weights": {
         "ai_domain_match": 0.30,
