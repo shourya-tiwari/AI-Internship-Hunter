@@ -58,8 +58,8 @@ class CompanyResearchRepository:
         return version
 
     def add_current(self, research: CompanyResearch) -> CompanyResearch:
+        """Stage a new current row; the caller flushes once fields are populated."""
         self._session.add(research)
-        self._session.flush()
         return research
 
     def select_targets(

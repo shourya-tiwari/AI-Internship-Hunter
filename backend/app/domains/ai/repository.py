@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Subquery, func, select
 from sqlalchemy.orm import Session
 
 from app.domains.ai.models import LlmCall
@@ -39,44 +39,39 @@ class LlmCallRepository:
         self._session.flush()
         return call
 
-    def _billable(self, since: datetime | None) -> Select[tuple[LlmCall]]:
-        stmt = select(LlmCall).where(LlmCall.status != "failed")
+    def _billable(self, since: datetime | None) -> Subquery:
+        stmt = select(LlmCall.purpose, LlmCall.cost_usd, LlmCall.created_at).where(
+            LlmCall.status != "failed"
+        )
         if since is not None:
             stmt = stmt.where(LlmCall.created_at >= since)
-        return stmt
+        return stmt.subquery()
 
     def spend_since(self, since: datetime | None) -> float:
-        total = self._session.scalar(
-            select(func.coalesce(func.sum(LlmCall.cost_usd), 0)).select_from(
-                self._billable(since).subquery()
-            )
-        )
+        sq = self._billable(since)
+        total = self._session.scalar(select(func.coalesce(func.sum(sq.c.cost_usd), 0)))
         return float(total or 0.0)
 
     def report_since(self, since: datetime | None) -> SpendReport:
-        base = self._billable(since).subquery()
+        sq = self._billable(since)
         report = SpendReport()
 
-        rows = self._session.execute(
-            select(
-                base.c.purpose,
-                func.coalesce(func.sum(base.c.cost_usd), 0),
-                func.count(),
-            ).group_by(base.c.purpose)
-        ).all()
-        for purpose, cost, calls in rows:
+        for purpose, cost, calls in self._session.execute(
+            select(sq.c.purpose, func.coalesce(func.sum(sq.c.cost_usd), 0), func.count()).group_by(
+                sq.c.purpose
+            )
+        ).all():
             report.by_purpose.append(SpendRow(key=purpose, cost_usd=float(cost), calls=int(calls)))
             report.total_usd += float(cost)
             report.calls += int(calls)
         report.by_purpose.sort(key=lambda r: r.cost_usd, reverse=True)
 
-        day = func.date_trunc("day", base.c.created_at)
-        day_rows = self._session.execute(
-            select(day, func.coalesce(func.sum(base.c.cost_usd), 0), func.count())
+        day = func.date_trunc("day", sq.c.created_at)
+        for d, cost, calls in self._session.execute(
+            select(day, func.coalesce(func.sum(sq.c.cost_usd), 0), func.count())
             .group_by(day)
             .order_by(day)
-        ).all()
-        for d, cost, calls in day_rows:
+        ).all():
             label = d.date().isoformat() if isinstance(d, datetime) else str(d)
             report.by_day.append(SpendRow(key=label, cost_usd=float(cost), calls=int(calls)))
 
