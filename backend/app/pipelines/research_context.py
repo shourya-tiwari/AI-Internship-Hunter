@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from typing import Any, Protocol
 from urllib.parse import quote_plus
 
 import httpx
@@ -20,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.discovery import ProfileSnapshot
-from app.core.http import PoliteClient, PoliteClientError
+from app.core.http import PoliteClientError
 from app.core.logging import get_logger
 from app.domains.companies.models import Company, CompanySource
 from app.domains.jobs.models import Job
@@ -31,6 +32,14 @@ _WS_RE = re.compile(r"\s+")
 _MAX_BLOCK_CHARS = 4000
 _MAX_JOBS = 8
 _MAX_NEWS = 5
+
+
+class HttpFetcher(Protocol):
+    """The slice of ``PoliteClient`` the context builder needs (fakeable in tests)."""
+
+    async def get_text(self, url: str, **kwargs: Any) -> str: ...
+
+    async def aclose(self) -> None: ...
 
 
 def _visible_text(html: str, *, limit: int = _MAX_BLOCK_CHARS) -> str:
@@ -107,7 +116,7 @@ def profile_summary(session: Session) -> str:
     )
 
 
-async def _fetch_page(client: PoliteClient, url: str, label: str, ctx: ResearchContext) -> None:
+async def _fetch_page(client: HttpFetcher, url: str, label: str, ctx: ResearchContext) -> None:
     try:
         html = await client.get_text(url)
     except (PoliteClientError, httpx.HTTPError, ValueError) as exc:
@@ -120,7 +129,7 @@ async def _fetch_page(client: PoliteClient, url: str, label: str, ctx: ResearchC
     ctx.add_source(url, label, "website")
 
 
-async def _fetch_news(client: PoliteClient, name: str, ctx: ResearchContext) -> None:
+async def _fetch_news(client: HttpFetcher, name: str, ctx: ResearchContext) -> None:
     import feedparser
 
     query = quote_plus(f'"{name}"')
@@ -182,7 +191,7 @@ async def build_context(
     session: Session,
     company: Company,
     *,
-    client: PoliteClient,
+    client: HttpFetcher,
     profile: ProfileSnapshot | None = None,
     news_enabled: bool = True,
 ) -> ResearchContext:

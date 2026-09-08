@@ -33,7 +33,7 @@ from app.integrations.llm.prompts import resolve_version
 from app.integrations.llm.router import LLMRouter, build_router
 from app.pipelines.base import RunTracker
 from app.pipelines.models import PipelineRun
-from app.pipelines.research_context import ResearchContext, build_context
+from app.pipelines.research_context import HttpFetcher, ResearchContext, build_context
 
 logger = get_logger(__name__)
 
@@ -145,7 +145,7 @@ async def _research_one(
     session: Session,
     company: Company,
     *,
-    client: PoliteClient,
+    client: HttpFetcher,
     router: LLMRouter,
     ledger: AiLedgerService,
     research_service: ResearchService,
@@ -244,7 +244,7 @@ async def run_research(
     company_ids: list[str] | None = None,
     force: bool = False,
     router: LLMRouter | None = None,
-    client: PoliteClient | None = None,
+    client: HttpFetcher | None = None,
 ) -> dict[str, object]:
     """Execute the research stage for ``run`` (already persisted, status ``running``)."""
     tracker = RunTracker(session, run)
@@ -347,7 +347,7 @@ async def regenerate_why_this_company(
     company_id: uuid.UUID,
     *,
     router: LLMRouter | None = None,
-    client: PoliteClient | None = None,
+    client: HttpFetcher | None = None,
 ) -> WhyCompanyOutput:
     """Cheap targeted refresh of just the "Why This Company" bullets."""
     company = session.get(Company, company_id)
