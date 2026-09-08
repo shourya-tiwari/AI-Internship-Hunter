@@ -564,6 +564,42 @@ revisit. The distinction is per-call, set by each provider, and easy to change.
 
 ---
 
+## ADR-025 — LLM access over raw OpenAI-compatible REST; task routing with fallback
+
+**Status:** Accepted (M3)
+
+**Context.** M3 needs the `LLMProvider` interface from ADR-010 implemented for two vendors
+(OpenAI, OpenRouter), plus model-per-task routing, a response cache + cost ledger, and a way to
+run the whole research pipeline in CI and keyless local dev with **no network and no spend**.
+
+**Decision.**
+- Talk to both vendors over their shared `POST /chat/completions` JSON API using `httpx`
+  (already a dependency) — no `openai` SDK. `OpenAICompatProvider` is the workhorse;
+  `OpenAIProvider` / `OpenRouterProvider` only supply base URL + auth + headers.
+- `LLMRouter` reads `settings["ai.model_routing"]` (`purpose → "<provider>:<model>"`) and
+  `settings["ai.model_fallback"]`; transient errors (timeout / 429 / 5xx) retry with backoff,
+  then fail over to the second route.
+- A deterministic `EchoLLMProvider` returns schema-valid JSON and is selected automatically when
+  no API key is configured or `AI_OFFLINE=true`.
+- The response cache + cost ledger live in `domains/ai` (`llm_calls`), **not** in
+  `integrations/llm`, so the import-linter "integrations must not import domains" contract holds;
+  `pipelines/research` is the orchestrator that wires the pure router to the DB-backed ledger.
+- `cache_key = sha256(prompt_version + "\n" + canonical_json(context))`; a hit costs $0 and
+  writes no new ledger row (the `unique(cache_key)` constraint is the dedup).
+
+**Rationale.** Thin, vendor-neutral, offline-testable; matches ADR-010's "no LangChain". Keeping
+the ledger in a domain preserves the module boundaries.
+
+**Alternatives.** Vendor SDKs (rejected: extra deps, weaker offline story); a cache in
+`integrations/llm` (rejected: would need a DB session there, breaking the boundary);
+LangChain/LiteLLM (rejected for v1: heavy for a single call shape).
+
+**Consequences.** New env config: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `*_BASE_URL`,
+`AI_OFFLINE`. If a vendor diverges from the OpenAI wire format we add a dedicated adapter.
+Structured-output enforcement uses `response_format: json_object` + one bounded repair retry.
+
+---
+
 ## Open questions (to resolve before the dependent milestone)
 
 | # | Question | Blocks | Leaning |
@@ -573,7 +609,7 @@ revisit. The distinction is per-call, set by each provider, and easy to change.
 | Q3 | Should bulk sending ever route through a transactional ESP (e.g. Resend/Postmark) instead of Gmail API, for deliverability + separation? Trade-off: replies then need inbox routing. | M7 | Keep Gmail for v1 (threading + replies are free); revisit if deliverability suffers. |
 | Q4 | Paid enrichment (Hunter/Apollo) — budget approved? Which one? | M4 | Ship `pattern_guess` first; add one paid provider only if hit-rate is poor. |
 | Q5 | Personalization-score threshold + rubric weights — need a small labelled set of "good/bad" emails to calibrate. | M5 | Start at 70/100; tune after 20 labelled examples. |
-| Q6 | News/context lookup for research — which source (free RSS/news API vs a search API with cost)? | M3 | Free RSS + site fetch for v1; add a search API if grounding is weak. |
+| Q6 | ~~News/context lookup for research~~ **Resolved (M3):** site fetch + tracked job descriptions + discovery `raw_payload` + optional Google News RSS (`ai.news_lookup_enabled`, no API key). Add a paid search API only if grounding proves weak. | M3 | ✅ done |
 | Q7 | Interview stages (`screening/technical/hr/offer`) — entered manually by the operator, or parsed from replies? | M8/M10 | Manual via the pipeline board for v1; reply-parsing is a stretch. |
 
 ---

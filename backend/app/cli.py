@@ -53,7 +53,7 @@ def db_current() -> None:
     command.current(Config("alembic.ini"))
 
 
-_STAGES = ("discovery",)
+_STAGES = ("discovery", "research")
 
 
 @pipeline_app.command("list")
@@ -66,28 +66,47 @@ def pipeline_list() -> None:
 @pipeline_app.command("run")
 def pipeline_run(
     stage: str,
-    providers: str = typer.Option("", help="Comma-separated provider keys (default: all enabled)"),
+    providers: str = typer.Option("", help="discovery: comma-separated provider keys"),
+    company: str = typer.Option(
+        "", help="research: comma-separated company ids (default: new/stale)"
+    ),
+    force: bool = typer.Option(False, help="research: re-run even if research is fresh"),
 ) -> None:
     """Run a pipeline STAGE synchronously (no Celery)."""
-    if stage != "discovery":
+    if stage not in _STAGES:
         typer.secho(
-            f"stage '{stage}' is not available (M2: discovery)", fg=typer.colors.RED, err=True
+            f"stage '{stage}' is not available ({', '.join(_STAGES)})",
+            fg=typer.colors.RED,
+            err=True,
         )
         raise typer.Exit(code=2)
 
     from app.core.db import session_scope
-    from app.integrations import sources  # noqa: F401  (registers providers)
-    from app.pipelines.discovery import DISCOVERY_KIND, run_discovery_sync
     from app.pipelines.models import RunTrigger
     from app.pipelines.repository import PipelineRunRepository
 
-    keys = [k.strip() for k in providers.split(",") if k.strip()] or None
-    with session_scope() as session:
-        run = PipelineRunRepository(session).create(
-            kind=DISCOVERY_KIND, trigger=RunTrigger.CLI.value, correlation_id=None
-        )
-        session.commit()
-        stats = run_discovery_sync(session, run, provider_keys=keys)
+    if stage == "discovery":
+        from app.integrations import sources  # noqa: F401  (registers providers)
+        from app.pipelines.discovery import DISCOVERY_KIND, run_discovery_sync
+
+        keys = [k.strip() for k in providers.split(",") if k.strip()] or None
+        with session_scope() as session:
+            run = PipelineRunRepository(session).create(
+                kind=DISCOVERY_KIND, trigger=RunTrigger.CLI.value, correlation_id=None
+            )
+            session.commit()
+            stats = run_discovery_sync(session, run, provider_keys=keys)
+    else:
+        from app.pipelines.research import RESEARCH_KIND, run_research_sync
+
+        ids = [c.strip() for c in company.split(",") if c.strip()] or None
+        with session_scope() as session:
+            run = PipelineRunRepository(session).create(
+                kind=RESEARCH_KIND, trigger=RunTrigger.CLI.value, correlation_id=None
+            )
+            session.commit()
+            stats = run_research_sync(session, run, company_ids=ids, force=force)
+
     typer.echo(json.dumps({"run_id": str(run.id), **stats}, indent=2, default=str))
 
 

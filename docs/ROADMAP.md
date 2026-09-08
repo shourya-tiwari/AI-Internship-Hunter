@@ -143,7 +143,7 @@ zero duplicates.
 
 ## Phase D — Research
 
-### M3 — AI company research
+### M3 — AI company research  — ✅ done (`feat/m3-ai-company-research`)
 **Goal:** every discovered company gets structured, grounded research + a "Why this company"
 brief, with cost tracked and caching in place.
 
@@ -163,11 +163,27 @@ brief, with cost tracked and caching in place.
 
 **Dependencies:** M2.
 
+**Delivered as built**
+- `integrations/llm` (`LLMProvider` adapters over OpenAI-compatible REST — no SDK,
+  ADR-025 — `router.py` with task routing + fallback, `pricing.py`, `EchoLLMProvider` for
+  offline/CI, versioned `prompts/`), `domains/ai` (`llm_calls` cache + cost ledger + budget),
+  `domains/research` (`company_research` + `_versions`, promote hot fields), the
+  `pipelines/research` stage + `research_context` grounding builder, migration `0005`,
+  `/companies/{id}/research` + `/pipeline/stages/research:run` + `/analytics/ai-spend`, a Celery
+  task + CLI, n8n discovery→research chaining, and the Research tab + AI-spend widget.
+- The "Why this company" brief is a section of the research output (one call), with a standalone
+  `regenerate_why_this_company` helper kept for M5. Budget-exceeded logs a
+  `sending_auto_paused`-style event; real Telegram/Discord delivery is M9.
+
 **Completion criteria**
-- Trigger research on a company → valid structured record stored, sources populated.
-- Re-trigger without changes → **cache hit**, `cost_usd` not incremented.
-- Malformed model output → repaired or stage item `failed`; no partial record stored.
-- Budget cap set low → stage halts and emits `sending_auto_paused`-style notification.
+- ☑ Trigger research on a company → valid structured record stored, sources populated
+  (`test_generates_and_persists_research`).
+- ☑ Re-trigger without changes → **cache hit**, `cost_usd` not incremented, no new `llm_calls`
+  row (`test_cache_hit_on_rerun_costs_zero`).
+- ☑ Malformed model output → repaired, or the stage item `failed` with **no** partial record
+  (`test_malformed_output_fails_item_without_partial_row`, `test_repair_retry_recovers`).
+- ☑ Budget cap set low → stage halts (`partial` + `stats.halted`) and emits a
+  `sending_auto_paused`-style signal (`test_budget_exceeded_halts_batch`).
 
 ---
 

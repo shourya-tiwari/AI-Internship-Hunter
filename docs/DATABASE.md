@@ -183,6 +183,9 @@ Hard block on ever contacting an address/domain (bounce, opt-out, manual).
 
 ## 3. Research tables
 
+*Created in `0005_m3_research` (M3). Sections are `jsonb` because the shape evolves with prompts
+(ADR-010 / ADR-025); the research service promotes hot facts onto `companies`.*
+
 ### `company_research` (current, one per company)
 
 | column | type | notes |
@@ -426,7 +429,7 @@ finished_at}`. **Index**: `(pipeline_run_id)`.
 | model | text not null | |
 | prompt_version | text not null | |
 | cache_key | text unique not null | `sha256(prompt_version + normalized_input)` |
-| company_id | uuid fk → companies | nullable |
+| company_id | uuid fk → companies `ON DELETE SET NULL` | nullable (spend history survives a company delete) |
 | input_tokens / output_tokens | int | |
 | cost_usd | numeric(10,4) | |
 | latency_ms | int | |
@@ -553,6 +556,7 @@ row per provider.
 | `0002_seed_defaults` | empty `profile` singleton; `settings` defaults (send caps, `default_mode=manual`, enabled providers, AI budget) |
 | `0003_m1_core_entities` | enums `company_priority` / `company_status` / `role_category` / `email_status`; `immutable_unaccent()` helper; `companies`, `company_sources`, `contacts`, `jobs`, `suppression_list` with all indexes; `updated_at` triggers |
 | `0004_pipeline_runs` | `pipeline_runs` + `stage_runs` (execution tracking); status/trigger as text + CHECK |
+| `0005_m3_research` | `llm_calls` (cost ledger + `unique(cache_key)` response cache), `company_research` (`unique(company_id)`, `gin(technical jsonb_path_ops)`), `company_research_versions` (append-only, `+ superseded_at`); idempotent seed of new `ai.*` settings |
 
-Not yet created: `resumes`, `company_research*`, `outreach_messages`, `email_queue`, `threads`,
-`applications`, `llm_calls`, `notifications`, reports — added by their milestones.
+Not yet created: `resumes`, `outreach_messages`, `email_queue`, `threads`,
+`applications`, `notifications`, reports — added by their milestones.

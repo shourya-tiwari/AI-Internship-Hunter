@@ -47,6 +47,15 @@ class RunStageRequest(BaseModel):
         value = self.params.get("providers") or self.params.get("provider_keys")
         return [str(v) for v in value] if isinstance(value, list) else None
 
+    @property
+    def company_ids(self) -> list[str] | None:
+        value = self.params.get("company_ids")
+        return [str(v) for v in value] if isinstance(value, list) else None
+
+    @property
+    def force(self) -> bool:
+        return bool(self.params.get("force"))
+
 
 class RunTriggerResponse(BaseModel):
     run_id: uuid.UUID

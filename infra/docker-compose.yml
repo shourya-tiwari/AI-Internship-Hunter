@@ -21,6 +21,9 @@ x-backend-env: &backend-env
   SUPABASE_URL: ${SUPABASE_URL:-}
   SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
   LOG_JSON: ${LOG_JSON:-true}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  AI_OFFLINE: ${AI_OFFLINE:-true}
 
 services:
   db:

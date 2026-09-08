@@ -127,8 +127,8 @@ Status legend: **[M1]** implemented · **[M3+]** planned.
 | DELETE | `/companies/{id}` | 🔒 **[M1]** soft delete; `?suppress=true` also blocks the domain |
 | GET | `/companies/{id}/jobs` | 🔒 **[M1]** (served by the jobs router) |
 | GET | `/companies/{id}/contacts` | 🔒 **[M1]** (served by the contacts router) |
-| GET | `/companies/{id}/research` | 🔒 **[M3]** current research; `?version=` for history |
-| POST | `/companies/{id}/research` | 🔒/⚙️ **[M3]** trigger (re)research; `409` if fresh unless `?force=true` |
+| GET | `/companies/{id}/research` | 🔒 **[M3]** current research record; `?history=true` → version list; `404` if none |
+| POST | `/companies/{id}/research` | 🔒/⚙️ **[M3]** trigger (re)research → `202` + `run_id` (scoped `research` run); `409` if fresh unless `?force=true` |
 | POST | `/companies/{id}/contacts:discover` | 🔒/⚙️ **[M4]** run contact discovery for this company |
 | GET | `/companies/{id}/threads` | 🔒 **[M8]** conversations |
 
@@ -263,7 +263,7 @@ Not built in M1. The `applications` table and these endpoints land in a later mi
 | GET | `/analytics/weekly` | 🔒 `?week=2026-W36` latest weekly rollup |
 | GET | `/reports/daily` | 🔒 `?date=2026-09-06` → `{ stats, rendered_md }` |
 | GET | `/reports/weekly` | 🔒 `?week=2026-W36` |
-| GET | `/analytics/ai-spend` | 🔒 LLM cost by day / purpose vs monthly budget |
+| GET | `/analytics/ai-spend` | 🔒 **[M3]** `{ month, budget_usd, spent_usd, remaining_usd, exceeded, calls, by_purpose[], by_day[] }` — current UTC month, non-`failed` `llm_calls` only |
 
 **`/dashboard/summary` shape**
 
@@ -309,8 +309,9 @@ Not built in M1. The `applications` table and these endpoints land in a later mi
 | POST | `/pipeline/runs/{run_id}/cancel` | 🔒 **[M2]** cooperative cancel (the run stops at the next provider boundary) |
 | GET | `/pipeline/providers` | 🔒 **[M2]** every registered provider + enabled / configured state + config + last run |
 | PATCH | `/pipeline/providers/{key}` | 🔒 **[M2]** `{ enabled?, config? }` → updates `settings["providers.*"]` |
+| POST | `/pipeline/stages/research:run` | ⚙️/🔒 **[M3]** start research. Body `params` accepts `company_ids?` (list; default = new/stale) and `force?`. `202` + `{ run_id, kind: "research", status }`. Stats: `{ companies_selected, researched, cached, failed, cost_usd, month_to_date_usd, budget_remaining_usd, halted? }`. |
 
-Future stages (`research`, `contact-discovery`, …) add their own explicit
+Future stages (`contact-discovery`, `outreach-gen`, …) add their own explicit
 `POST /pipeline/stages/<stage>:run` route in the milestone that builds them; an unknown stage is
 `404`.
 
@@ -369,7 +370,7 @@ is authoritative once code exists.
 | M0 Foundations ✅ | `/health*`, `/me`, `/settings`, `/profile` |
 | M1 Data core ✅ | `/companies*` (+ `/{id}/jobs`, `/{id}/contacts`), `/jobs*`, `/contacts*` — full CRUD, search, filter, sort, paginate, dedup. `/applications*` deferred (ADR-022). |
 | M2 Discovery ✅ | `/pipeline/stages/discovery:run`, `/pipeline/runs*` (+ `/{id}/cancel`), `/pipeline/providers*` |
-| M3 Research | `/companies/{id}/research`, `/pipeline/stages/research:run`, `/analytics/ai-spend` |
+| M3 Research ✅ | `GET/POST /companies/{id}/research`, `/pipeline/stages/research:run`, `/analytics/ai-spend` |
 | M4 Contacts | `/companies/{id}/contacts:discover`, `/contacts/{id}/verify-email` |
 | M5 Outreach | `/outreach*`, `/resumes*` |
 | M6 Send (manual) | `/email-queue*` (approve, send-now, cancel, pause/resume, status) |
