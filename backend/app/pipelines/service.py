@@ -15,13 +15,14 @@ from app.integrations.sources.registry import all_keys, build
 from app.pipelines.discovery import DISCOVERY_KIND
 from app.pipelines.models import PipelineRun, RunTrigger
 from app.pipelines.repository import PipelineRunRepository, RunFilters
+from app.pipelines.research import RESEARCH_KIND
 from app.pipelines.schemas import (
     PipelineRunRead,
     ProviderInfo,
     ProviderPatch,
 )
 
-_STAGE_KINDS = {"discovery": DISCOVERY_KIND}
+_STAGE_KINDS = {"discovery": DISCOVERY_KIND, "research": RESEARCH_KIND}
 
 
 def _to_read(run: PipelineRun) -> PipelineRunRead:
@@ -42,7 +43,7 @@ class PipelineService:
         kind = _STAGE_KINDS.get(stage)
         if kind is None:
             raise BadRequestError(
-                f"stage '{stage}' is not available (M2 supports: {', '.join(_STAGE_KINDS)})"
+                f"stage '{stage}' is not available (supported: {', '.join(_STAGE_KINDS)})"
             )
         return self._repo.create(kind=kind, trigger=trigger.value, correlation_id=correlation_id)
 

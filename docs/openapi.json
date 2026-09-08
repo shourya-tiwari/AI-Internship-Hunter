@@ -1630,6 +1630,122 @@
         }
       }
     },
+    "/api/v1/companies/{company_id}/research": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Get Company Research",
+        "operationId": "get_company_research_api_v1_companies__company_id__research_get",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "history",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Return the version history instead of the current row",
+              "default": false,
+              "title": "History"
+            },
+            "description": "Return the version history instead of the current row"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope_CompanyResearchRead_"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Envelope_list_CompanyResearchVersionRead__"
+                    }
+                  ],
+                  "title": "Response Get Company Research Api V1 Companies  Company Id  Research Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Trigger Company Research",
+        "operationId": "trigger_company_research_api_v1_companies__company_id__research_post",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Re-research even if the current record is fresh",
+              "default": false,
+              "title": "Force"
+            },
+            "description": "Re-research even if the current record is fresh"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunTriggerResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pipeline/stages/discovery:run": {
       "post": {
         "tags": [
@@ -1637,6 +1753,47 @@
         ],
         "summary": "Run Discovery Stage",
         "operationId": "run_discovery_stage_api_v1_pipeline_stages_discovery_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunStageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunTriggerResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/stages/research:run": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Run Research Stage",
+        "operationId": "run_research_stage_api_v1_pipeline_stages_research_run_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1946,6 +2103,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/ai-spend": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Ai Spend",
+        "operationId": "ai_spend_api_v1_analytics_ai_spend_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_str__Any__"
                 }
               }
             }
@@ -2370,6 +2548,246 @@
           "updated_at"
         ],
         "title": "CompanyRead"
+      },
+      "CompanyResearchRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Company Id"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "overview": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Overview"
+          },
+          "technical": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Technical"
+          },
+          "hiring_intel": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Hiring Intel"
+          },
+          "business_intel": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Business Intel"
+          },
+          "candidate_fit": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Candidate Fit"
+          },
+          "why_this_company": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Why This Company"
+          },
+          "sources": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "tokens_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Used"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "company_id",
+          "model",
+          "prompt_version",
+          "overview",
+          "technical",
+          "hiring_intel",
+          "business_intel",
+          "candidate_fit",
+          "why_this_company",
+          "sources",
+          "tokens_used",
+          "cost_usd",
+          "confidence",
+          "generated_at"
+        ],
+        "title": "CompanyResearchRead"
+      },
+      "CompanyResearchVersionRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Company Id"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "overview": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Overview"
+          },
+          "technical": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Technical"
+          },
+          "hiring_intel": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Hiring Intel"
+          },
+          "business_intel": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Business Intel"
+          },
+          "candidate_fit": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Candidate Fit"
+          },
+          "why_this_company": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Why This Company"
+          },
+          "sources": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "tokens_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Used"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "superseded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Superseded At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "company_id",
+          "model",
+          "prompt_version",
+          "overview",
+          "technical",
+          "hiring_intel",
+          "business_intel",
+          "candidate_fit",
+          "why_this_company",
+          "sources",
+          "tokens_used",
+          "cost_usd",
+          "confidence",
+          "generated_at",
+          "superseded_at"
+        ],
+        "title": "CompanyResearchVersionRead"
       },
       "CompanyStatus": {
         "type": "string",
@@ -3013,6 +3431,18 @@
         ],
         "title": "Envelope[CompanyRead]"
       },
+      "Envelope_CompanyResearchRead_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CompanyResearchRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[CompanyResearchRead]"
+      },
       "Envelope_ContactRead_": {
         "properties": {
           "data": {
@@ -3108,6 +3538,36 @@
           "data"
         ],
         "title": "Envelope[SettingsResponse]"
+      },
+      "Envelope_dict_str__Any__": {
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[dict[str, Any]]"
+      },
+      "Envelope_list_CompanyResearchVersionRead__": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/CompanyResearchVersionRead"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[list[CompanyResearchVersionRead]]"
       },
       "Envelope_list_ProviderInfo__": {
         "properties": {
