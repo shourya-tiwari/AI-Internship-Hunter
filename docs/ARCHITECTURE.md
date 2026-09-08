@@ -87,7 +87,8 @@ backend/
       companies/            # models, schemas, repository, service, router
       jobs/
       contacts/
-      research/
+      research/             # company_research (+ versions); validate, persist, promote hot fields
+      ai/                   # llm_calls: response cache + cost ledger + monthly budget guard
       outreach/             # message generation, resume matching, personalization score
       email/                # queue state machine, dispatcher, safety limits
       replies/              # inbound ingestion, thread tracking, intent classification
@@ -113,11 +114,12 @@ backend/
         greenhouse.py  lever.py  ashby.py  yc.py  vc_portfolio.py  careers_page.py
         rss.py
         registry.py         # name -> provider, enable/disable via settings
-      llm/
-        base.py             # LLMProvider protocol (complete, embed, cost)
-        openai.py  openrouter.py  router.py   # model routing + fallback
-        prompts/            # versioned prompt templates (research_v3.md, outreach_v2.md ...)
-        cache.py            # response cache keyed by (prompt_version, input_hash)
+      llm/                  # PURE — no DB (cache + ledger live in domains/ai)
+        base.py             # LLMProvider protocol + DTOs + error types
+        openai_compat.py openai_provider.py openrouter.py   # OpenAI-compatible REST, no SDK (ADR-025)
+        echo_provider.py    # deterministic offline provider (keyless dev / CI)
+        pricing.py  router.py   # price table; task routing + transient retry + fallback
+        prompts/            # versioned templates (research_v1.md, why_company_v1.md ...)
       email/
         gmail.py            # send, watch, history sync, thread fetch
         base.py
@@ -253,16 +255,15 @@ An optional LLM pass only re-ranks the top N borderline cases.
 
 ---
 
-## 6. AI components `[ADR-010]`
+## 6. AI components `[ADR-010]` `[ADR-025]`
 
-| Concern | Design |
+| Concern | Design (as built, M3) |
 |---|---|
-| Provider abstraction | `LLMProvider` interface; `router.py` picks model per task (`research` → strong model, `score` → cheap model) with automatic fallback OpenAI ↔ OpenRouter. |
-| Prompt management | Versioned templates in `integrations/llm/prompts/`. Every stored AI artifact records `prompt_version` + `model`. Changing a prompt bumps the version and invalidates cache. |
-| Caching | `llm_calls` table + `cache.py`: key = `sha256(prompt_version + normalized_input)`. Research for an unchanged company is never re-billed. |
-| Cost ledger | Every call writes tokens + `cost_usd`. Dashboard shows spend; a monthly budget cap in settings can pause AI stages. |
-| Structured output | JSON-schema / function-calling; Pydantic validation; one bounded repair retry, then mark stage item `failed` (never store malformed research). |
-| Grounding | Research prompts receive fetched context (site text, news snippets, job descriptions) with source URLs; output stores `sources[]`. Reduces hallucination and feeds "Why this company". |
+| Provider abstraction | `LLMProvider` interface; adapters talk OpenAI-compatible `/chat/completions` over `httpx` (no SDK). `router.py` picks `<provider>:<model>` per task from `settings["ai.model_routing"]`, retries transient errors, then fails over to `settings["ai.model_fallback"]`. `EchoLLMProvider` (deterministic, offline) is auto-selected when keyless or `AI_OFFLINE`. |
+| Prompt management | Version-suffixed templates in `integrations/llm/prompts/` (`research_v1.md`). Active version per purpose is `settings["ai.prompt_versions"]`-overridable, recorded on every `llm_calls` + `company_research` row, and part of the cache key — so a bump invalidates the cache and the old research is kept in `company_research_versions`. |
+| Caching + ledger | `domains/ai` owns `llm_calls` (kept out of `integrations/llm` so the import boundary holds). `cache_key = sha256(prompt_version + normalized_context)`, `unique`; a hit costs $0 and writes no new row. Every real call writes tokens + `cost_usd` (from `pricing.py`, `ai.model_prices`-overridable). `AiLedgerService.check_budget()` halts a stage when the current-month spend reaches `ai.monthly_budget_usd`. |
+| Structured output | `response_format: json_object` + lenient Pydantic models + one bounded repair retry → status `ok` / `repaired` / `failed`; a `failed` item stores **no** `company_research` row. |
+| Grounding | Context builder (`pipelines/research_context.py`): company site text (home/about/careers), tracked job descriptions, discovery `raw_payload`, optional Google News RSS — each block tagged with its source URL; output stores `sources[]` and each "Why This Company" bullet must trace to one. Best-effort / offline-degradable. |
 | Personalization score | LLM-as-judge with a fixed rubric returning `{score, checks[]}`; `< threshold` flags the message for regeneration. Rubric versioned like prompts. |
 
 ---

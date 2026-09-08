@@ -144,39 +144,41 @@ and the event bus are deferred (no data / no consumer yet).
 
 ---
 
-## M3 — AI company research
+## M3 — AI company research  ✅ complete (`feat/m3-ai-company-research`)
 
 ### AI
-- ☐ `integrations/llm/openai.py`, `openrouter.py` implementing `LLMProvider`
-- ☐ `integrations/llm/router.py`: model-per-purpose map + fallback + retry
-- ☐ `integrations/llm/prompts/`: `research_v1.md`, `why_company_v1.md` (versioned, with schema)
-- ☐ `integrations/llm/cache.py`: `cache_key` = sha256(prompt_version + normalized input); read/write `llm_calls`
-- ☐ Cost accounting: token counts → `cost_usd` per model price table in `settings`
-- ☐ Structured-output validation (Pydantic) + one bounded repair retry
-- ☐ Context builder: site text fetch + job descriptions + light news lookup, with source URLs
+- ☑ `integrations/llm/openai_provider.py`, `openrouter.py` (+ shared `openai_compat.py`) — OpenAI-compatible REST, no SDK (ADR-025)
+- ☑ `integrations/llm/router.py`: `LLMRouter` — purpose→model map + transient retry + OpenAI↔OpenRouter fallback; auto `EchoLLMProvider` when keyless / `AI_OFFLINE`
+- ☑ `integrations/llm/prompts/`: `research_v1.md`, `why_company_v1.md` (version-suffixed, settings-overridable active version, embedded output schema)
+- ☑ Response cache = `AiLedgerService.lookup_cache` on `llm_calls.cache_key` = sha256(prompt_version + normalized context); hit → $0, no new row
+- ☑ Cost accounting: `integrations/llm/pricing.py` price table (`ai.model_prices` override) → `cost_usd` on every `llm_calls` row
+- ☑ Structured-output validation (`ResearchOutput`/`WhyCompanyOutput` Pydantic, lenient) + one bounded repair retry → `repaired`/`failed`, never a partial record
+- ☑ Context builder (`pipelines/research_context.py`): site text + job descriptions + discovery `raw_payload` + optional Google News RSS, all source-attributed, offline-degradable
+- ⊘ Separate `why_company` LLM call in the daily stage — folded into the research output (a standalone `regenerate_why_this_company` helper + prompt still exist for M5)
 
 ### Backend
-- ☐ `domains/research`: models (`company_research`, `company_research_versions`), repository, service
-- ☐ `pipelines/research.py`: select (new/stale) → generate → validate → persist → promote hot fields to `companies` → `company.status = researched`
-- ☐ "Why this company" service
-- ☐ AI budget guard: monthly cap in `settings`; stage halts + notifies when exceeded
-- ☐ Endpoints: `POST/GET /companies/{id}/research`, `POST /pipeline/stages/research:run`, `GET /analytics/ai-spend`
-- ☐ CLI: `pipeline run research`
+- ☑ `domains/research`: `company_research` + `company_research_versions` models, repository, `ResearchService` (save = archive → upsert → promote)
+- ☑ `domains/ai`: `llm_calls` model, `LlmCallRepository`, `AiLedgerService` (cache, ledger, budget, spend report)
+- ☑ `pipelines/research.py`: select new/stale → context → cache → budget → generate → validate → persist → promote (`status`, `has_internships`, `ai_domains`) → `researched`
+- ☑ "Why this company" generated as a research section + `regenerate_why_this_company`
+- ☑ AI budget guard: `ai.monthly_budget_usd`; stage halts (`partial` + `stats.halted`) + `sending_auto_paused`-style log (channels: M9)
+- ☑ Endpoints: `GET/POST /companies/{id}/research`, `POST /pipeline/stages/research:run`, `GET /analytics/ai-spend`
+- ☑ CLI: `python -m app.cli pipeline run research [--company … --force]`; Celery `workers.run_research`
 
 ### Automation
-- ☐ `10-daily-discovery.json`: wire `stats.new > 0 → research:run` → poll
+- ☑ `10-daily-discovery.json`: `companies_new > 0 → research:run` → poll loop → alert on failure
 
 ### Frontend
-- ☐ Research tab: rendered sections (overview / technical / hiring / business / fit / why), source list, `generated_at`, regenerate button
-- ☐ AI-spend widget on dashboard (spend vs budget, by purpose)
+- ☑ Research tab: 6 sections + "Why this company" + cited sources + model/version/cost/confidence badges + Regenerate (polls the run) + history disclosure
+- ☑ AI-spend widget on the dashboard (spend vs budget bar, by-purpose breakdown)
 
 ### Data/DB
-- ☐ Migration: `company_research`, `company_research_versions`, `llm_calls`
-- ☐ Seed: model price table, default prompt versions
+- ☑ Migration `0005_m3_research`: `llm_calls`, `company_research`, `company_research_versions` (reversible; `alembic check` clean)
+- ☑ Seed: `0005` idempotently adds `ai.model_fallback` / `ai.model_prices` / `ai.max_retries` / `ai.research_stale_days` / `ai.research_batch_limit` / `ai.news_lookup_enabled` and updates `ai.model_routing` (adds `why_company`) if untouched
 
 ### Docs
-- ☐ `docs/prompts.md` — prompt versioning policy, how to bump, cache implications
-- ☐ ADR: model routing choices; update API/DB/tasks
+- ☑ `docs/prompts.md` — prompt versioning + cache policy
+- ☑ ADR-025; ARCHITECTURE / API_SPEC / DATABASE / ROADMAP / CHANGELOG updated; Q6 resolved
 
 ---
 

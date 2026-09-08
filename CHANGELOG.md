@@ -8,6 +8,55 @@ no public release cadence yet; each milestone lands on `main` behind a PR.
 
 ## [Unreleased]
 
+### M3 — AI company research
+
+**Added**
+- **`integrations/llm/`** — the LLM layer behind `LLMProvider` (ADR-010 / ADR-025):
+  `OpenAICompatProvider` (OpenAI-compatible `/chat/completions` over `httpx`, no SDK),
+  `OpenAIProvider` + `OpenRouterProvider`, a deterministic offline `EchoLLMProvider`,
+  a per-model `pricing` table (settings-overridable), and `LLMRouter` — task→model routing
+  from `settings["ai.model_routing"]` with transient retry + OpenAI↔OpenRouter fallback.
+- **Versioned prompt templates** (`integrations/llm/prompts/`): `research_v1.md`,
+  `why_company_v1.md`; active version per purpose is settings-overridable
+  (`ai.prompt_versions`) and recorded on every artifact + baked into the cache key.
+- **`domains/ai`** — `llm_calls` cost ledger + response cache: `AiLedgerService`
+  (`lookup_cache`, `record`, `month_to_date_spend`, `check_budget` → `AiBudgetExceeded`,
+  `spend_report`). `cache_key = sha256(prompt_version + normalized_context)`, `unique`.
+- **`domains/research`** — `company_research` (one current row/company) +
+  `company_research_versions` (append-only history); `ResearchService.save` archives the
+  previous row, writes the new one, and promotes hot fields (`status → researched`,
+  `has_internships`, `ai_domains`) onto `companies`.
+- **`pipelines/research_context.py`** — grounding: company site (home/about/careers) visible
+  text, tracked job descriptions, discovery `raw_payload`, optional Google News RSS
+  (`ai.news_lookup_enabled`); every block source-attributed; best-effort / offline-degradable.
+- **`pipelines/research.py`** — select new/stale companies → build context → cache lookup →
+  budget check → generate (JSON, one bounded repair retry) → record `llm_calls` → persist +
+  version + promote → `researched`. Cache hit re-persists at $0 with no new ledger row;
+  malformed-after-repair fails the item with **no** partial row; budget-exceeded halts the batch
+  (`partial` + `stats.halted`, `sending_auto_paused`-style log; channel delivery is M9).
+- Migration `0005_m3_research`: `llm_calls`, `company_research`, `company_research_versions`
+  (reversible); idempotently seeds the new `ai.*` settings and rewrites `ai.model_routing`
+  only if untouched since the 0002 seed.
+- API: `POST /pipeline/stages/research:run`, `GET /companies/{id}/research` (+ `?history=true`),
+  `POST /companies/{id}/research` (`409` when fresh unless `?force=true`, else `202` + scoped
+  run), `GET /analytics/ai-spend`. Celery `workers.run_research`;
+  `app.cli pipeline run research [--company … --force]`.
+- n8n `10-daily-discovery.json` → after discovery, `companies_new > 0` triggers `research:run`
+  with its own poll loop + failure alert.
+- Frontend: company **Research** tab (6 sections + "Why This Company" + cited sources +
+  model/version/cost/confidence badges + Regenerate + history) and a dashboard **AI-spend**
+  widget (spend vs budget, by purpose).
+- New env config: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_BASE_URL`,
+  `OPENROUTER_BASE_URL`, `AI_OFFLINE`.
+- `docs/prompts.md` — prompt-versioning + cache policy.
+
+**Decisions**
+- ADR-025: LLM over raw OpenAI-compatible REST; task routing + fallback; offline echo provider;
+  ledger/cache in `domains/ai` to keep the integration boundary clean.
+- Open question **Q6** (research news lookup) resolved — free site + RSS grounding for v1.
+
+**Not in scope**: contact discovery (M4), outreach generation / sending / follow-ups.
+
 ### M2 — Discovery framework + providers
 
 **Added**
