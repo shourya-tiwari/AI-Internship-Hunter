@@ -63,6 +63,19 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = True
 
+    # -- LLM / AI research (M3, ADR-010 / ADR-025) ---------------------------
+    # Behaviour knobs (routing, budget, prompt versions) live in the ``settings``
+    # table; only credentials and endpoints are environment config.
+    openai_api_key: str | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
+    openrouter_api_key: str | None = None
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_referer: str | None = None
+    openrouter_title: str | None = "AI Internship Hunter"
+    ai_http_timeout: float = 60.0
+    # Force the deterministic offline provider even if keys are present (tests / demos).
+    ai_offline: bool = False
+
     # -- Discovery / crawling (M2) --------------------------------------------
     discovery_user_agent: str = (
         "AIInternshipHunter/0.1 (+https://github.com/shourya-tiwari/AI-Internship-Hunter)"
@@ -103,6 +116,11 @@ class Settings(BaseSettings):
     @property
     def is_supabase_auth(self) -> bool:
         return self.auth_mode == "supabase"
+
+    @property
+    def llm_offline(self) -> bool:
+        """No real provider is usable - fall back to the deterministic echo LLM."""
+        return self.ai_offline or not (self.openai_api_key or self.openrouter_api_key)
 
 
 @lru_cache
