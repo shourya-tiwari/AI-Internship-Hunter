@@ -85,6 +85,35 @@ def run_contact_discovery_task(
     return {"ok": True, "stats": stats}
 
 
+@celery_app.task(name="workers.run_outreach_gen")  # type: ignore[untyped-decorator]
+def run_outreach_gen_task(
+    run_id: str,
+    company_ids: list[str] | None = None,
+    force: bool = False,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    """Run the outreach-generation stage for an already-created ``pipeline_runs`` row."""
+    from app.pipelines.models import PipelineRun
+    from app.pipelines.outreach_gen import run_outreach_gen_sync
+
+    bind_correlation_id(correlation_id)
+    with session_factory() as session:
+        run = session.get(PipelineRun, uuid.UUID(run_id))
+        if run is None:
+            logger.warning("outreach_gen_run_missing", run_id=run_id)
+            return {"ok": False, "reason": "run not found"}
+        try:
+            stats = run_outreach_gen_sync(session, run, company_ids=company_ids, force=force)
+        except Exception as exc:
+            from app.pipelines.base import RunTracker
+
+            RunTracker(session, run).fail(f"{type(exc).__name__}: {exc}")
+            session.commit()
+            raise
+    logger.info("outreach_gen_done", run_id=run_id)
+    return {"ok": True, "stats": stats}
+
+
 @celery_app.task(name="workers.run_research")  # type: ignore[untyped-decorator]
 def run_research_task(
     run_id: str,
