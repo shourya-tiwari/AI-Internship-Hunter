@@ -11,6 +11,7 @@ from app.domains.companies.models import Company, CompanySource
 from app.domains.contacts.models import Contact
 from app.domains.email.models import GmailSyncState, OAuthToken
 from app.domains.jobs.models import Job
+from app.domains.outreach.models import OutreachMessage, Resume
 from app.domains.profile.models import Profile
 from app.domains.research.models import CompanyResearch, CompanyResearchVersion
 from app.domains.settings.models import Setting
@@ -28,8 +29,10 @@ __all__ = [
     "Job",
     "LlmCall",
     "OAuthToken",
+    "OutreachMessage",
     "PipelineRun",
     "Profile",
+    "Resume",
     "Setting",
     "StageRun",
     "SuppressionEntry",
