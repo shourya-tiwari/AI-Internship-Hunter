@@ -33,6 +33,18 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # -- Discovery providers (ADR-008 / ADR-011) -----------------------------
     "providers.enabled": ["greenhouse", "lever", "ashby", "yc"],
     "providers.config": {},
+    # -- Contact discovery + email enrichment (ADR-026 / compliance.md) ------
+    "contacts.people_providers": ["site_pages", "job_postings"],
+    "contacts.enrichment_providers": ["pattern"],
+    # off | mx | smtp  (smtp opens a live RCPT probe - opt in)
+    "contacts.email_verification_mode": "mx",
+    "contacts.smtp_probe_from": "",
+    "contacts.discovery_batch_limit": 20,
+    # a verified pattern/provider email below this confidence is kept as a
+    # candidate but not promoted to contacts.email.
+    "contacts.min_email_confidence": 0.5,
+    # EU/UK contacts are held for manual review before any automated outreach.
+    "contacts.eu_review_required": True,
     # -- AI (ADR-010 / ADR-025) -----------------------------------------------
     "ai.monthly_budget_usd": 20,
     "ai.personalization_threshold": 70,
@@ -74,6 +86,7 @@ KNOWN_PREFIXES: tuple[str, ...] = (
     "sending.",
     "followups.",
     "providers.",
+    "contacts.",
     "ai.",
     "scoring.",
     "notifications.",

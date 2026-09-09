@@ -12,6 +12,7 @@ from app.core.pagination import PageParams
 from app.core.responses import PageMeta
 from app.domains.settings.service import SettingsService
 from app.integrations.sources.registry import all_keys, build
+from app.pipelines.contact_discovery import CONTACT_DISCOVERY_KIND
 from app.pipelines.discovery import DISCOVERY_KIND
 from app.pipelines.models import PipelineRun, RunTrigger
 from app.pipelines.repository import PipelineRunRepository, RunFilters
@@ -22,7 +23,11 @@ from app.pipelines.schemas import (
     ProviderPatch,
 )
 
-_STAGE_KINDS = {"discovery": DISCOVERY_KIND, "research": RESEARCH_KIND}
+_STAGE_KINDS = {
+    "discovery": DISCOVERY_KIND,
+    "research": RESEARCH_KIND,
+    "contact-discovery": CONTACT_DISCOVERY_KIND,
+}
 
 
 def _to_read(run: PipelineRun) -> PipelineRunRead:

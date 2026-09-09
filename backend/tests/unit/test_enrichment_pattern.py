@@ -25,7 +25,10 @@ async def test_generates_common_permutations() -> None:
 
 async def test_first_pattern_has_highest_confidence() -> None:
     candidates = [
-        c async for c in PatternProvider().find_emails(EnrichmentQuery(full_name="Jane Doe", domain="acme.ai"))
+        c
+        async for c in PatternProvider().find_emails(
+            EnrichmentQuery(full_name="Jane Doe", domain="acme.ai")
+        )
     ]
     top = max(candidates, key=lambda c: c.confidence)
     assert top.email == "jane.doe@acme.ai"

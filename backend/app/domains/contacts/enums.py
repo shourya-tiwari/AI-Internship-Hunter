@@ -21,10 +21,22 @@ class RoleCategory(StrEnum):
 
 class EmailStatus(StrEnum):
     UNKNOWN = "unknown"
-    GUESSED = "guessed"
-    VERIFIED = "verified"
+    GUESSED = "guessed"  # candidates exist but none is verified / publicly listed
+    VERIFIED = "verified"  # independently verified OR taken verbatim from a public listing
     RISKY = "risky"
     BOUNCED = "bounced"
+
+
+class ReviewStatus(StrEnum):
+    OK = "ok"
+    REVIEW_REQUIRED = "review_required"  # EU/UK contact held for manual review (compliance.md)
+    CLEARED = "cleared"  # operator has reviewed and approved for outreach
+
+
+REVIEW_STATUSES: tuple[str, ...] = tuple(s.value for s in ReviewStatus)
+
+#: An email in one of these states is eligible for outreach generation / sending.
+EMAILABLE_STATUSES: frozenset[EmailStatus] = frozenset({EmailStatus.VERIFIED})
 
 
 # Roles that make someone worth prioritising for outreach.
@@ -53,4 +65,11 @@ SENIORITIES: tuple[str, ...] = (
     "unknown",
 )
 
-EMAIL_SOURCES: tuple[str, ...] = ("pattern", "hunter", "apollo", "manual", "reply")
+EMAIL_SOURCES: tuple[str, ...] = (
+    "public_page",  # published verbatim on the company's own site
+    "pattern",
+    "hunter",
+    "apollo",
+    "manual",
+    "reply",
+)

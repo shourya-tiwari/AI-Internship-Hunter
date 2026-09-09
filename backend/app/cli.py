@@ -53,7 +53,7 @@ def db_current() -> None:
     command.current(Config("alembic.ini"))
 
 
-_STAGES = ("discovery", "research")
+_STAGES = ("discovery", "research", "contact-discovery")
 
 
 @pipeline_app.command("list")
@@ -85,6 +85,8 @@ def pipeline_run(
     from app.pipelines.models import RunTrigger
     from app.pipelines.repository import PipelineRunRepository
 
+    ids = [c.strip() for c in company.split(",") if c.strip()] or None
+
     if stage == "discovery":
         from app.integrations import sources  # noqa: F401  (registers providers)
         from app.pipelines.discovery import DISCOVERY_KIND, run_discovery_sync
@@ -96,16 +98,27 @@ def pipeline_run(
             )
             session.commit()
             stats = run_discovery_sync(session, run, provider_keys=keys)
-    else:
+    elif stage == "research":
         from app.pipelines.research import RESEARCH_KIND, run_research_sync
 
-        ids = [c.strip() for c in company.split(",") if c.strip()] or None
         with session_scope() as session:
             run = PipelineRunRepository(session).create(
                 kind=RESEARCH_KIND, trigger=RunTrigger.CLI.value, correlation_id=None
             )
             session.commit()
             stats = run_research_sync(session, run, company_ids=ids, force=force)
+    else:
+        from app.pipelines.contact_discovery import (
+            CONTACT_DISCOVERY_KIND,
+            run_contact_discovery_sync,
+        )
+
+        with session_scope() as session:
+            run = PipelineRunRepository(session).create(
+                kind=CONTACT_DISCOVERY_KIND, trigger=RunTrigger.CLI.value, correlation_id=None
+            )
+            session.commit()
+            stats = run_contact_discovery_sync(session, run, company_ids=ids, force=force)
 
     typer.echo(json.dumps({"run_id": str(run.id), **stats}, indent=2, default=str))
 

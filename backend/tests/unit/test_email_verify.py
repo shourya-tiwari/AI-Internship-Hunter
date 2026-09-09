@@ -44,8 +44,12 @@ async def test_null_verifier_is_syntax_only() -> None:
 
 
 def test_build_verifier_modes() -> None:
-    assert isinstance(build_verifier({"contacts.email_verification_mode": "off"}), NullEmailVerifier)
-    assert isinstance(build_verifier({"contacts.email_verification_mode": "mx"}), DnsSmtpEmailVerifier)
+    assert isinstance(
+        build_verifier({"contacts.email_verification_mode": "off"}), NullEmailVerifier
+    )
+    assert isinstance(
+        build_verifier({"contacts.email_verification_mode": "mx"}), DnsSmtpEmailVerifier
+    )
     assert isinstance(build_verifier({}), DnsSmtpEmailVerifier)  # default = mx
 
 

@@ -27,7 +27,11 @@ from app.pipelines.schemas import (
     RunTriggerResponse,
 )
 from app.pipelines.service import PipelineService
-from app.workers.tasks import run_discovery_task, run_research_task
+from app.workers.tasks import (
+    run_contact_discovery_task,
+    run_discovery_task,
+    run_research_task,
+)
 
 router = APIRouter(prefix="/pipeline", tags=["pipeline"])
 
@@ -67,6 +71,25 @@ def run_research_stage(
     )
     session.commit()
     run_research_task.delay(str(run.id), payload.company_ids, payload.force, payload.correlation_id)
+    return Envelope(data=RunTriggerResponse(run_id=run.id, kind=run.kind, status=run.status))
+
+
+@router.post(
+    "/stages/contact-discovery:run",
+    response_model=Envelope[RunTriggerResponse],
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def run_contact_discovery_stage(
+    payload: RunStageRequest, principal: OwnerOrServiceDep, session: DbDep
+) -> Envelope[RunTriggerResponse]:
+    trigger = RunTrigger.N8N if principal.scope == "service" else RunTrigger.UI
+    run = PipelineService(session).create_run(
+        "contact-discovery", trigger=trigger, correlation_id=payload.correlation_id
+    )
+    session.commit()
+    run_contact_discovery_task.delay(
+        str(run.id), payload.company_ids, payload.force, payload.correlation_id
+    )
     return Envelope(data=RunTriggerResponse(run_id=run.id, kind=run.kind, status=run.status))
 
 

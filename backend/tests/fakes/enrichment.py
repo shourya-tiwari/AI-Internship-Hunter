@@ -35,7 +35,9 @@ class FakeEnrichmentProvider:
     key = "fake_enrich"
     requires_config: tuple[str, ...] = ()
 
-    def __init__(self, by_name: dict[str, list[EmailCandidate]], *, key: str = "fake_enrich") -> None:
+    def __init__(
+        self, by_name: dict[str, list[EmailCandidate]], *, key: str = "fake_enrich"
+    ) -> None:
         self.key = key
         self._by_name = by_name
         self.calls: list[str] = []
@@ -52,7 +54,9 @@ class FakeEnrichmentProvider:
 class FakeEmailVerifier:
     """Deterministic verifier: ``by_email`` maps an address to a status string."""
 
-    def __init__(self, by_email: dict[str, str] | None = None, *, default: str = "unverified") -> None:
+    def __init__(
+        self, by_email: dict[str, str] | None = None, *, default: str = "unverified"
+    ) -> None:
         self._by_email = by_email or {}
         self._default = default
         self.checked: list[str] = []
