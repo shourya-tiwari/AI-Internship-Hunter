@@ -12,6 +12,7 @@ default derived from ``DATABASE_URL`` with a ``_test`` suffix.
 from __future__ import annotations
 
 import os
+import tempfile
 from collections.abc import Iterator
 
 # -- Environment must be set before app modules import -----------------------
@@ -28,6 +29,7 @@ os.environ.update(
     OWNER_EMAIL="owner@test.local",
     READINESS_CHECKS="database",
     LOG_JSON="false",
+    RESUME_STORAGE_DIR=tempfile.mkdtemp(prefix="aih-resumes-"),
 )
 
 import pytest  # noqa: E402

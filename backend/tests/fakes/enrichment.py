@@ -4,12 +4,20 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
-from app.integrations.contacts.base import ContactCandidate, ContactDiscoveryContext
-from app.integrations.enrichment.base import EmailCandidate, EnrichmentQuery
+from app.integrations.contacts.base import (
+    BaseContactProvider,
+    ContactCandidate,
+    ContactDiscoveryContext,
+)
+from app.integrations.enrichment.base import (
+    BaseEnrichmentProvider,
+    EmailCandidate,
+    EnrichmentQuery,
+)
 from app.integrations.enrichment.verify import VerificationResult
 
 
-class FakeContactProvider:
+class FakeContactProvider(BaseContactProvider):
     """Yields a fixed list of :class:`ContactCandidate` regardless of context."""
 
     key = "fake_people"
@@ -29,7 +37,7 @@ class FakeContactProvider:
             yield candidate
 
 
-class FakeEnrichmentProvider:
+class FakeEnrichmentProvider(BaseEnrichmentProvider):
     """Maps ``full_name`` -> list of candidate dicts."""
 
     key = "fake_enrich"
@@ -65,4 +73,4 @@ class FakeEmailVerifier:
         self.checked.append(email)
         status = self._by_email.get(email.lower(), self._default)
         method = "smtp" if status in ("deliverable", "invalid") else "mx"
-        return VerificationResult.now(status=status, method=method)  # type: ignore[arg-type]
+        return VerificationResult.now(status=status, method=method)
