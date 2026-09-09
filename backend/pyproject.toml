@@ -30,6 +30,8 @@ dependencies = [
     "feedparser>=6.0",
     "beautifulsoup4>=4.12",
     "lxml>=5.0",
+    "dnspython>=2.6",
+    "aiosmtplib>=3.0",
 ]
 
 [project.optional-dependencies]
@@ -78,6 +80,10 @@ ignore = [
 "tests/**" = ["S105", "S106"]  # hardcoded test tokens
 "migrations/**" = ["E501"]
 "app/core/config.py" = ["S105"]  # non-secret dev defaults for local auth
+# These parsers deliberately match Unicode punctuation (curly quotes, en/em dashes)
+# that appears in real names and job titles on company sites.
+"app/integrations/contacts/site_pages.py" = ["RUF001"]
+"app/integrations/contacts/job_postings.py" = ["RUF001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]
@@ -105,7 +111,7 @@ warn_unreachable = true
 exclude = ["migrations/", "build/"]
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "feedparser.*"]
+module = ["celery.*", "feedparser.*", "aiosmtplib.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

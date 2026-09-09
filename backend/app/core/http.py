@@ -19,7 +19,7 @@ import asyncio
 import time
 from contextlib import suppress
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, Protocol, Self, runtime_checkable
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
@@ -31,6 +31,19 @@ from app.core.logging import get_logger
 logger = get_logger(__name__)
 
 _RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+
+
+@runtime_checkable
+class HttpFetcher(Protocol):
+    """The slice of :class:`PoliteClient` that page-fetching consumers need.
+
+    Lives in ``core`` so ``integrations`` (which must not import ``pipelines``) and
+    ``pipelines`` can share one fakeable type.
+    """
+
+    async def get_text(self, url: str, **kwargs: Any) -> str: ...
+
+    async def aclose(self) -> None: ...
 
 
 class PoliteClientError(RuntimeError):

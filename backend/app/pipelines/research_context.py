@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Protocol
 from urllib.parse import quote_plus
 
 import httpx
@@ -21,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.discovery import ProfileSnapshot
-from app.core.http import PoliteClientError
+from app.core.http import HttpFetcher, PoliteClientError
 from app.core.logging import get_logger
 from app.domains.companies.models import Company, CompanySource
 from app.domains.jobs.models import Job
@@ -34,12 +33,8 @@ _MAX_JOBS = 8
 _MAX_NEWS = 5
 
 
-class HttpFetcher(Protocol):
-    """The slice of ``PoliteClient`` the context builder needs (fakeable in tests)."""
-
-    async def get_text(self, url: str, **kwargs: Any) -> str: ...
-
-    async def aclose(self) -> None: ...
+#: Re-exported for callers that still import it from here.
+__all__ = ["HttpFetcher", "ResearchContext", "build_context", "profile_summary"]
 
 
 def _visible_text(html: str, *, limit: int = _MAX_BLOCK_CHARS) -> str:
