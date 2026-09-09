@@ -185,15 +185,18 @@ Status legend: **[M1]** implemented · **[M3+]** planned.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/outreach` | 🔒 filters: `company_id`, `contact_id`, `type`, `status`, `min_score`, `max_score` |
-| POST | `/outreach/generate` | 🔒/⚙️ `{ company_id, contact_id, type, mode? }` → generates content + resume match + score. Idempotent. |
-| GET | `/outreach/{id}` | 🔒 full body + `score_breakdown` + thread lineage |
-| PATCH | `/outreach/{id}` | 🔒 `{ subject?, body?, resume_id? }` sets `edited_by_user=true`, re-scores |
-| POST | `/outreach/{id}/regenerate` | 🔒 `{ instructions? }` supersedes current, new content |
-| POST | `/outreach/{id}/approve` | 🔒 → creates/updates `email_queue` row to `scheduled` (or `waiting_cooldown`) |
-| POST | `/outreach/{id}/reject` | 🔒 `{ reason? }` → message `rejected`, queue row `cancelled` |
+| GET | `/outreach` | 🔒 **[M5]** filters: `company_id`, `contact_id`, `type`, `status`, `needs_review`, `min_score`, `max_score`; paginate |
+| GET | `/outreach/{id}` | 🔒 **[M5]** full body + `score_breakdown` + `generations` history + `parent_message_id` lineage |
+| PATCH | `/outreach/{id}` | 🔒 **[M5]** `{ subject?, body?, resume_id? }` sets `edited_by_user=true` (empty body → `422`; unknown `resume_id` → `422`; non-draft/approved → `409`) |
+| POST | `/outreach/{id}/regenerate` | 🔒 **[M5]** `{ instructions? }` — **synchronous**: supersedes the current draft and returns a fresh, re-scored one |
+| POST | `/outreach/{id}/approve` | 🔒 **[M5]** draft/approved → `approved` (the `email_queue` row is created in **M6**) |
+| POST | `/outreach/{id}/reject` | 🔒 **[M5]** `{ reason? }` → message `rejected` (sent/superseded → `409`) |
 
-**Generate response**
+Batch generation is a pipeline stage, not a per-message endpoint:
+`POST /pipeline/stages/outreach-gen:run` (§4.11) generates the cold email + LinkedIn request
++ 2 follow-ups for every `ready` company that has a verified engineering decision-maker.
+
+**Message response**
 
 ```json
 {
@@ -203,17 +206,20 @@ Status legend: **[M1]** implemented · **[M3+]** planned.
     "body": "Hi Priya, …",
     "resume_id": "…", "resume_key": "llm",
     "personalization_score": 91,
+    "needs_review": false,
     "score_breakdown": {
       "checks": [
         { "label": "mentions_product", "passed": true },
         { "label": "mentions_ai_domain", "passed": true },
         { "label": "mentions_recipient_role", "passed": true },
-        { "label": "references_recent_news", "passed": true },
+        { "label": "references_specific_fact", "passed": true },
         { "label": "specific_contribution", "passed": false }
       ],
       "notes": "Could name a concrete first project."
     },
-    "model": "…", "prompt_version": "outreach_v2", "status": "draft"
+    "generations": [ { "attempt": 1, "trigger": "generate", "score": 91, "checks": [ … ] } ],
+    "parent_message_id": null,
+    "model": "…", "prompt_version": "outreach_cold_v1", "status": "draft"
   }
 }
 ```
@@ -288,9 +294,9 @@ Not built in M1. The `applications` table and these endpoints land in a later mi
 | PUT | `/profile` | 🔒 full replace of candidate profile |
 | GET | `/settings` | 🔒 all runtime knobs (grouped) |
 | PATCH | `/settings` | 🔒 `{ "sending.daily_cap": 40, "outreach.default_mode": "manual", ... }` partial update, validated per key |
-| GET | `/resumes` | 🔒 |
-| POST | `/resumes` | 🔒 `multipart`: `file`, `key`, `label`, `tags[]`, `is_default?` |
-| DELETE | `/resumes/{id}` | 🔒 `409` if referenced by a scheduled queue row |
+| GET | `/resumes` | 🔒 **[M5]** all uploaded resumes, ordered by `key` |
+| POST | `/resumes` | 🔒 **[M5]** `multipart`: `file` (≤5 MB), `key` (one of `llm/robotics/cv/nlp/backend/ml-infra/general`), `label`, `tags` (comma-separated), `is_default?`. Unknown `key` → `422`; duplicate `key` → `409` |
+| DELETE | `/resumes/{id}` | 🔒 **[M5]** `409` if attached to a `draft`/`approved` outreach message; else deletes the row + blob |
 
 **Key settings groups**: `sending` (`default_mode`, `daily_cap`, `hourly_cap`,
 `per_company_cooldown_days`, `window` `{start,end,timezone}`, `min_gap_seconds`,
@@ -310,10 +316,11 @@ Not built in M1. The `applications` table and these endpoints land in a later mi
 | GET | `/pipeline/providers` | 🔒 **[M2]** every registered provider + enabled / configured state + config + last run |
 | PATCH | `/pipeline/providers/{key}` | 🔒 **[M2]** `{ enabled?, config? }` → updates `settings["providers.*"]` |
 | POST | `/pipeline/stages/research:run` | ⚙️/🔒 **[M3]** start research. Body `params` accepts `company_ids?` (list; default = new/stale) and `force?`. `202` + `{ run_id, kind: "research", status }`. Stats: `{ companies_selected, researched, cached, failed, cost_usd, month_to_date_usd, budget_remaining_usd, halted? }`. |
+| POST | `/pipeline/stages/contact-discovery:run` | ⚙️/🔒 **[M4]** `params.company_ids?` (default = `researched`/`contact_pending`), `force?`. Stats: `{ companies_selected, candidates_found, contacts_new, emails_verified, review_required }`. |
+| POST | `/pipeline/stages/outreach-gen:run` | ⚙️/🔒 **[M5]** `params.company_ids?` (default = `ready`), `force?`. Generates cold email + LinkedIn request + 2 follow-ups per `ready` company with a verified engineering decision-maker; regenerates a sub-threshold draft once. Stats: `{ companies_selected, messages_generated, needs_review, cost_usd, month_to_date_usd, budget_remaining_usd, halted? }`. |
 
-Future stages (`contact-discovery`, `outreach-gen`, …) add their own explicit
-`POST /pipeline/stages/<stage>:run` route in the milestone that builds them; an unknown stage is
-`404`.
+Future stages add their own explicit `POST /pipeline/stages/<stage>:run` route in the milestone
+that builds them; an unknown stage is `404`.
 
 **Run shape** (n8n polls `GET /pipeline/runs/{id}`)
 

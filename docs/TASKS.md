@@ -182,62 +182,65 @@ and the event bus are deferred (no data / no consumer yet).
 
 ---
 
-## M4 — Automated contact discovery + email resolution
+## M4 — Automated contact discovery + email resolution  ✅ complete (`feat/m4-m5-contact-discovery-outreach`)
 
 ### Backend
-- ☐ `integrations/enrichment/base.py`: `EnrichmentProvider` protocol + DTOs
-- ☐ `enrichment/pattern_guess.py`: pattern generation + MX lookup + safe SMTP probe
-- ☐ `enrichment/hunter.py` (config-gated), `enrichment/apollo.py` (config-gated)
-- ☐ `domains/contacts` extension: discovery service (gather → classify → score → dedup → persist)
-- ☐ Email verification service → `email_status` + `email_confidence`; suppression check
-- ☐ `pipelines/contact_discovery.py`
-- ☐ Endpoints: `POST /companies/{id}/contacts:discover`, `POST /contacts/{id}/verify-email`, `POST /pipeline/stages/contact-discovery:run`
-- ☐ CLI: `pipeline run contact-discovery`
+- ☑ `integrations/contacts/base.py`: `ContactSourceProvider` protocol + registry + DTOs
+- ☑ `integrations/contacts/`: `site_pages`, `job_postings` providers (public data only, provenance)
+- ☑ `integrations/enrichment/base.py`: `EmailEnrichmentProvider` protocol + registry + DTOs
+- ☑ `enrichment/pattern.py`: first/last @ domain pattern generation
+- ☑ `enrichment/verify.py`: syntax → MX → optional SMTP `RCPT` probe → status + confidence
+- ☑ `enrichment/hunter.py` (fully functional, key-gated), `enrichment/apollo.py` (stub, gated)
+- ☑ `domains/contacts` extension: `ContactService.ingest` (classify → dedup → merge candidates → promote verified/public email → score); `record_verification`
+- ☑ Email verification → `email_status` (`verified` only when independently verified **or** publicly listed) + `email_confidence`; suppression enforced at write
+- ☑ `pipelines/contact_discovery.py` (async fetch / sync persist; `reverify_contact`)
+- ☑ Endpoints: `POST /companies/{id}/contacts:discover`, `POST /contacts/{id}/verify-email`, `POST /pipeline/stages/contact-discovery:run`
+- ☑ CLI: `pipeline run contact-discovery`; Celery `workers.run_contact_discovery`
 
 ### Automation
-- ☐ `10-daily-discovery.json`: after research → `contact-discovery:run` → poll
+- ☑ `10-daily-discovery.json`: after research → `contact-discovery:run` → poll loop + alert
 
 ### Frontend
-- ☐ Contacts tab: confidence + email-status badges, role category, manual edit/override
-- ☐ "Discover contacts" button on company detail
+- ☑ Contacts tab: email-status + review badges, ranked candidates + provenance disclosure
+- ☑ "Discover contacts" button + per-contact "Verify email" on company detail
 
 ### AI
-- ☐ Role/seniority classification prompt (cheap model) for ambiguous titles
+- ⊘ Role/seniority classification prompt — deterministic `classify_role` (M1) is sufficient
 
 ### Data/DB
-- ☐ Migration: contact enrichment columns already in M1 schema — verify; add `suppression_list` enforcement triggers if chosen
+- ☑ Migration `0006_m4_contacts_enrichment`: `email_candidates`, `provenance`, `discovery_source`, `review_status`, `discovery_score` on `contacts`; `contacts.*` settings seed (reversible; no drift)
 
 ### Docs
-- ☐ `docs/compliance.md` — contact-data policy: lawful basis, verify-before-send, suppression, EU handling, erasure
-- ☐ Update API/DB/tasks; ADR on enrichment provider choice
+- ☑ `docs/compliance.md` — contact-data policy (lawful basis, verify-before-send, suppression, EU/UK review gate, retention, erasure)
+- ☑ API_SPEC / DATABASE / ARCHITECTURE / ROADMAP / CHANGELOG updated; ADR-012 → Accepted, ADR-026 (two provider registries), Q1 + Q4 resolved
 
 ---
 
-## M5 — Personalized outreach + resume matching + scoring
+## M5 — Personalized outreach + resume matching + scoring  ✅ complete (`feat/m4-m5-contact-discovery-outreach`)
 
 ### Backend
-- ☐ Migration: `resumes`, `outreach_messages` (+ enums `outreach_type`, `message_status`)
-- ☐ `domains/profile` resumes: upload (Supabase Storage), list, delete (guard if referenced)
-- ☐ Resume matcher: company domains/stack + job → resume `key`; fallback default
-- ☐ `domains/outreach` generator: per-type prompts, inputs assembly (research + why + role + profile + projects)
-- ☐ Personalization scorer (LLM judge, fixed rubric) → score + `score_breakdown`
-- ☐ Message lifecycle: draft/approved/rejected/superseded; one active per (company, contact, type); regenerate supersedes
-- ☐ Endpoints: `/outreach` (list, get), `/outreach/generate`, `/outreach/{id}` patch, `/regenerate`, `/approve`, `/reject`; `/resumes*`
-- ☐ `pipelines/outreach_gen.py`; CLI `pipeline run outreach-gen`
+- ☑ Migration `0007_m5_outreach`: `resumes`, `outreach_messages` (`type`/`status` = text + CHECK, ADR-027); partial-unique "one active per (company, contact, type)"; `outreach.*` settings seed + routing merge (reversible; no drift)
+- ☑ `integrations/storage`: `ResumeStorage` port + `LocalResumeStorage`; `OutreachService` resume upload / list / delete (guarded if attached to an active message)
+- ☑ Resume matcher (`domains/outreach/matcher.py`): deterministic, `ai_domains` + stack + job title → `resumes.key`; fallback `is_default`
+- ☑ `pipelines/outreach_gen.py` generator: per-type prompts, inputs = research sections + "why this company" + contact role + profile + projects
+- ☑ Personalization scorer (LLM judge, fixed 8-check rubric) → `personalization_score` + `score_breakdown`; sub-threshold → one regeneration, keep the higher score, flag `needs_review`
+- ☑ Message lifecycle: draft/approved/rejected/superseded (`sent` reserved for M6); one active per (company, contact, type); regenerate supersedes; follow-ups link via `parent_message_id`
+- ☑ Endpoints: `GET /outreach`, `GET/PATCH /outreach/{id}`, `POST /outreach/{id}/regenerate|approve|reject`, `GET/POST/DELETE /resumes`, `POST /pipeline/stages/outreach-gen:run`
+- ☑ `pipelines/outreach_gen.py`; CLI `pipeline run outreach-gen`; Celery `workers.run_outreach_gen`
 
 ### AI
-- ☐ Prompts: `outreach_cold_v1.md`, `outreach_followup_v1.md`, `outreach_linkedin_v1.md`, `personalization_score_v1.md`
+- ☑ Prompts: `outreach_cold_v1.md`, `outreach_followup_v1.md`, `outreach_linkedin_v1.md`, `personalization_score_v1.md` (+ `EchoLLMProvider` offline coverage)
 
 ### Automation
-- ☐ `10-daily-discovery.json`: tail → `outreach-gen:run` for `ready` companies with eligible contacts
+- ☑ `10-daily-discovery.json`: after contact discovery → `outreach-gen:run` → poll loop + alert; drafts wait for manual approval (M6)
 
 ### Frontend
-- ☐ Resume manager page (upload, tag, set default)
-- ☐ Outreach review screen: rendered email, score + per-check breakdown, edit body, swap resume, regenerate-with-instructions, approve/reject
-- ☐ "Needs attention" list: low-score drafts
+- ☑ Resume manager page (`/resumes`): upload, tag, set default, delete
+- ☑ Company **Outreach** tab: per-type cards — rendered email, score + per-check breakdown, edit subject/body, regenerate-with-instructions, approve/reject
+- ☑ **Outreach** needs-attention list (`/outreach`): low-score drafts, bulk approve/reject
 
 ### Docs
-- ☐ Update API/DB/tasks; ADR on scoring rubric + threshold
+- ☑ API_SPEC / DATABASE / ARCHITECTURE / ROADMAP / CHANGELOG updated; ADR-027 (per-type prompts, LLM-judge score, regenerate-once); Q5 resolved
 
 ---
 

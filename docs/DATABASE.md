@@ -143,10 +143,15 @@ Every place a company/job was observed. Preserves provenance and powers "seen ag
 | is_decision_maker | boolean not null default false | derived from role_category |
 | linkedin_url | text | |
 | github_url | text | |
-| email | citext | |
-| email_source | text | 'pattern','hunter','apollo','manual','reply' |
-| email_status | email_status enum ('unknown','guessed','verified','risky','bounced') | default 'unknown' |
+| email | citext | promoted only when **independently verified or publicly listed** (compliance.md) |
+| email_source | text | 'public_page','pattern','hunter','apollo','manual','reply' |
+| email_status | email_status enum ('unknown','guessed','verified','risky','bounced') | default 'unknown'; `guessed` = candidates exist but none usable |
 | email_confidence | numeric(4,3) | 0–1 |
+| email_verified_at / email_verification_method | timestamptz / text | last successful verification |
+| email_candidates | jsonb not null default `[]` | **[M4]** ranked, deduped evidence trail `[{email, provider, confidence, verification_method, verification_status, verified_at, provenance}]` |
+| provenance | jsonb not null default `[]` | **[M4]** where the person was found `[{source_key, url, note, seen_at}]` |
+| discovery_source | text | **[M4]** the people-provider key |
+| review_status | text check in ('ok','review_required','cleared') | **[M4]** EU/UK contacts held `review_required` until the operator clears them |
 | discovery_score | numeric(5,2) | contact priority |
 | notes | text | |
 | created_at / updated_at / deleted_at | timestamptz | |
@@ -159,11 +164,12 @@ Every place a company/job was observed. Preserves provenance and powers "seen ag
   on write so the index behaves predictably.
 - `unique (email) where email is not null and deleted_at is null`
 - `index (company_id, role_category)`
-- `index (email_status)`
+- `index (email_status)`, `index (review_status)`, `index (deleted_at)`
 
 **Reasoning** — LinkedIn URL is the best natural key; name+company is the fallback. `email_status`
-gates sending: only `verified` (or `guessed` when the user allows lower confidence) is eligible.
-`is_decision_maker` is denormalized for fast dashboard counts.
+gates sending: only `verified` is eligible (M4/ADR-012 tightened this — a bare pattern guess is
+never sent). `is_decision_maker` is denormalized for fast dashboard counts. `email_candidates` +
+`provenance` keep the full audit trail even when nothing is promoted.
 
 ### `suppression_list`
 
@@ -227,39 +233,42 @@ migration per prompt tweak. Hot, queryable facts (stack, ai_domains) are *also* 
 | column | type | notes |
 |---|---|---|
 | id | uuid pk | |
-| key | text unique not null | 'llm','robotics','cv','backend','general' |
+| key | text unique not null | one of 'llm','robotics','cv','nlp','backend','ml-infra','general' (matcher vocab) |
 | label | text not null | |
-| storage_path | text not null | Supabase Storage object path |
+| storage_path | text not null | opaque object key behind `ResumeStorage` (local dir or Supabase Storage bucket) |
 | file_name | text not null | |
-| tags | text[] | matching hints |
+| content_type / size_bytes | text / int | |
+| tags | text[] not null default `{}` | matching hints |
 | is_default | boolean not null default false | fallback when no match |
-| created_at / updated_at | timestamptz | |
+| created_at / updated_at | timestamptz | `updated_at` trigger |
 
-Partial unique `where is_default` (one default).
+Partial unique `where is_default` (one default). Added in migration `0007_m5_outreach`.
 
-### `outreach_messages` (content)
+### `outreach_messages` (content)  — migration `0007_m5_outreach`
 
 | column | type | notes |
 |---|---|---|
 | id | uuid pk | |
-| company_id | uuid fk → companies | |
-| contact_id | uuid fk → contacts | nullable for LinkedIn-less drafts |
-| type | outreach_type enum ('cold_email','linkedin_request','follow_up_1','follow_up_2','reply_draft') | |
+| company_id | uuid fk → companies (cascade) | |
+| contact_id | uuid fk → contacts (cascade) | nullable |
+| type | text check in ('cold_email','linkedin_request','follow_up_1','follow_up_2','reply_draft') | text + CHECK, not a native enum — the vocab may still evolve (ADR-027) |
 | channel | text check in ('email','linkedin') not null | |
-| parent_message_id | uuid fk → outreach_messages | thread lineage for follow-ups/replies |
+| parent_message_id | uuid fk → outreach_messages (set null) | follow-ups link to the originating cold email |
+| status | text check in ('draft','approved','rejected','superseded','sent') | default 'draft'; `sent` is set by M6 only |
 | subject | text | null for linkedin_request |
 | body | text not null | |
-| resume_id | uuid fk → resumes | matched attachment |
-| personalization_score | int | 0–100 |
-| score_breakdown | jsonb | `{checks:[{label,passed}], notes}` |
-| model | text | |
-| prompt_version | text | |
-| status | message_status enum ('draft','approved','rejected','superseded','sent') | default 'draft' |
-| edited_by_user | boolean not null default false | |
-| created_at / updated_at | timestamptz | |
+| resume_id | uuid fk → resumes (set null) | matched attachment (null for LinkedIn) |
+| personalization_score | int | 0–100 (LLM-judge) |
+| score_breakdown | jsonb not null default `{}` | `{checks:[{label,passed}], notes}` |
+| generations | jsonb not null default `[]` | full trail `[{attempt, trigger, model, score, checks, failed, notes, ...}]` for prompt eval |
+| needs_review | boolean not null default false | score `< ai.personalization_threshold` after the one regeneration |
+| model / prompt_version | text | recorded per artifact (ADR-010) |
+| edited_by_user | boolean not null default false | set by `PATCH /outreach/{id}` |
+| reject_reason | text | |
+| created_at / updated_at | timestamptz | `updated_at` trigger |
 
 **Indexes**: `index (company_id, contact_id, type)`,
-`unique (company_id, contact_id, type) where status in ('draft','approved') ` — one active
+`unique (company_id, contact_id, type) where status in ('draft','approved')` — one active
 message per target/type, `index (status)`, `index (parent_message_id)`.
 
 ### `email_queue` (delivery state machine `[ADR-013]`)
@@ -557,6 +566,8 @@ row per provider.
 | `0003_m1_core_entities` | enums `company_priority` / `company_status` / `role_category` / `email_status`; `immutable_unaccent()` helper; `companies`, `company_sources`, `contacts`, `jobs`, `suppression_list` with all indexes; `updated_at` triggers |
 | `0004_pipeline_runs` | `pipeline_runs` + `stage_runs` (execution tracking); status/trigger as text + CHECK |
 | `0005_m3_research` | `llm_calls` (cost ledger + `unique(cache_key)` response cache), `company_research` (`unique(company_id)`, `gin(technical jsonb_path_ops)`), `company_research_versions` (append-only, `+ superseded_at`); idempotent seed of new `ai.*` settings |
+| `0006_m4_contacts_enrichment` | `contacts` gains `email_candidates` / `provenance` / `discovery_source` / `review_status` / `discovery_score` (+ `review_status` / `deleted_at` indexes); idempotent seed of `contacts.*` settings |
+| `0007_m5_outreach` | `resumes`, `outreach_messages` (text + CHECK vocab; partial-unique "one active per target+type"; `updated_at` triggers); idempotent seed of `outreach.*` settings + merge of the outreach purposes into `ai.model_routing` / `ai.model_fallback` |
 
-Not yet created: `resumes`, `outreach_messages`, `email_queue`, `threads`,
-`applications`, `notifications`, reports — added by their milestones.
+Not yet created: `email_queue`, `threads`, `applications`, `notifications`, reports — added by
+their milestones.

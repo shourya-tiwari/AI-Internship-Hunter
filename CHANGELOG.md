@@ -8,6 +8,84 @@ no public release cadence yet; each milestone lands on `main` behind a PR.
 
 ## [Unreleased]
 
+### M5 — Personalized outreach + resume matching + scoring
+
+**Added**
+- **`domains/outreach`** — `resumes` + `outreach_messages` (content only; delivery is M6):
+  models, repository, `OutreachService` (transaction boundary for `save_generation` +
+  the manual lifecycle). One active (`draft`/`approved`) message per
+  `(company, contact, type)`; a regeneration supersedes the prior (history kept in
+  `generations` + `score_breakdown`).
+- **`domains/outreach/matcher.py`** — deterministic resume matcher (ADR-027, no AI):
+  company `ai_domains` + research stack + matched job title → `resumes.key`; falls back to
+  the `is_default` resume.
+- **Prompts** (`integrations/llm/prompts/`): `outreach_cold_v1`, `outreach_linkedin_v1`,
+  `outreach_followup_v1` (parametrised by follow-up number), `personalization_score_v1`
+  (LLM-as-judge, fixed 8-check rubric). `EchoLLMProvider` extended so the whole stage runs
+  offline/CI.
+- **`pipelines/outreach_gen.py`** — for each `ready` company with a verified engineering
+  decision-maker: assemble grounding (research sections + profile + projects + contact
+  role) → generate cold email / LinkedIn request / 2 follow-ups → score each → regenerate
+  **once** if `< ai.personalization_threshold` (failed checks fed back, keep the higher
+  score, flag `needs_review`) → attach the matched resume → persist. Reuses the M3
+  `LLMRouter` + `llm_calls` cache + cost ledger + monthly budget guard (halts the batch on
+  `AiBudgetExceeded`). `regenerate_message()` powers the single-draft regenerate.
+- **`integrations/storage`** — `ResumeStorage` port + `LocalResumeStorage` (dir configured
+  by `RESUME_STORAGE_DIR`); a Supabase Storage bucket drops in behind the same interface.
+- Migration `0007_m5_outreach`: `resumes`, `outreach_messages` (+ CHECK vocab, partial
+  unique "one active per target+type", `updated_at` triggers); idempotently seeds the
+  `outreach.*` settings and merges the outreach purposes into `ai.model_routing` /
+  `ai.model_fallback`.
+- API: `GET /outreach` (filter by company/contact/type/status/needs_review/min_score),
+  `GET/PATCH /outreach/{id}`, `POST /outreach/{id}/regenerate` (synchronous, supersedes),
+  `POST /outreach/{id}/approve` | `/reject`, `GET/POST/DELETE /resumes`,
+  `POST /pipeline/stages/outreach-gen:run`. Celery `workers.run_outreach_gen`;
+  `app.cli pipeline run outreach-gen [--company … --force]`.
+- n8n `10-daily-discovery.json` → after contact discovery, `outreach-gen:run` with its own
+  poll loop + failure alert; drafts then wait for manual approval (M6).
+- Frontend: company **Outreach** tab (per-type cards — rendered email, score + per-check
+  breakdown, edit subject/body, regenerate-with-instructions, approve/reject), a
+  **Resumes** manager page (upload / tag / set default / delete), and an **Outreach**
+  needs-attention list (low-score drafts, bulk approve/reject).
+- New env config: `RESUME_STORAGE_DIR` (default `./var/resumes`).
+
+**Notes**
+- `approve`/`reject` here only move message status; the `email_queue` row is created in M6.
+- `outreach_messages.type` / `status` are `text` + CHECK (the vocab may still evolve);
+  ADR-027.
+
+### M4 — Automated contact discovery + email resolution
+
+**Added**
+- **`integrations/contacts`** (people-finding, ADR-026): `ContactSourceProvider` protocol +
+  registry, `site_pages` (team/about/leadership pages) and `job_postings` (addresses +
+  names in JDs) providers — public data only, provenance on every candidate.
+- **`integrations/enrichment`** (work-email resolution, ADR-026): `EmailEnrichmentProvider`
+  protocol + registry, `pattern` (first/last @ domain patterns), a fully functional
+  `hunter` provider (disabled unless an API key is configured), an `apollo` stub; plus
+  `verify.py` — syntax → MX → optional SMTP `RCPT` probe → `deliverable`/`risky`/`invalid`
+  + confidence.
+- **`domains/contacts` extension** — `ContactService.ingest` (upsert: classify → dedup →
+  merge candidates → promote the best **verified-or-public** email → score), plus the
+  contact columns `email_candidates`, `provenance`, `discovery_source`, `review_status`,
+  `discovery_score` (migration `0006_m4_contacts_enrichment`).
+- **Compliance (Q1, `docs/compliance.md`, ADR-012 now Accepted)**: public data only,
+  **no guessed email is ever sent** (verified-or-public only), verify-before-send,
+  suppression enforced at write + send, opt-out line in every email, EU/UK contacts held
+  `review_required` for manual clearance, 12-month retention for un-engaged contacts.
+- **`pipelines/contact_discovery.py`** — async fetch (people + enrichment + verification)
+  then sync persist via `ContactService.ingest`; promotes a company to `ready` once it has
+  an emailable decision-maker; `reverify_contact()` powers single-contact re-verification.
+- API: `POST /companies/{id}/contacts:discover`, `POST /contacts/{id}/verify-email`,
+  `POST /pipeline/stages/contact-discovery:run`. Celery `workers.run_contact_discovery`;
+  `app.cli pipeline run contact-discovery`.
+- n8n `10-daily-discovery.json` → after research, `contact-discovery:run` with its own poll
+  loop + failure alert.
+- Frontend: company **Contacts** tab shows email-status + review badges, ranked email
+  candidates with provenance, per-contact "Verify email", and a "Discover contacts" action.
+- New settings: `contacts.*` (people/enrichment providers, `email_verification_mode`,
+  `min_email_confidence`, `eu_review_required`, `discovery_batch_limit`).
+
 ### M3 — AI company research
 
 **Added**
