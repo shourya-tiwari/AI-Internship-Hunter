@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { CompanyResearchPanel } from "@/components/company-research";
+import { ContactsPanel } from "@/components/contacts-panel";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog, type FieldSpec } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
@@ -191,25 +192,14 @@ export default function CompanyDetailPage() {
         </>
       )}
 
-      {tab === "contacts" && (
+      {tab === "contacts" && c && (
         <>
           <div className="mb-3 flex justify-end">
-            <Button onClick={() => setAddingContact(true)}>Add contact</Button>
+            <Button variant="outline" onClick={() => setAddingContact(true)}>
+              Add contact manually
+            </Button>
           </div>
-          <SubTable
-            loading={contacts.isLoading}
-            rows={contacts.data?.data ?? []}
-            empty="No contacts for this company."
-            columns={[
-              { header: "Name", cell: (p) => p.full_name },
-              { header: "Role", cell: (p) => p.role_title ?? p.role_category },
-              { header: "Email", cell: (p) => p.email ?? "—" },
-              {
-                header: "Decision-maker",
-                cell: (p) => (p.is_decision_maker ? "yes" : "no"),
-              },
-            ]}
-          />
+          <ContactsPanel companyId={id} />
         </>
       )}
 

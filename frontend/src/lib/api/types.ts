@@ -76,6 +76,26 @@ export type RoleCategory =
   | "other";
 
 export type EmailStatus = "unknown" | "guessed" | "verified" | "risky" | "bounced";
+export type ReviewStatus = "ok" | "review_required" | "cleared";
+
+export interface EmailCandidate {
+  email: string;
+  provider: string;
+  confidence: number;
+  verification_method: string;
+  verification_status: string;
+  verified_at?: string | null;
+  provenance?: string | null;
+  is_role_account?: boolean;
+}
+
+export interface ProvenanceEntry {
+  source_key: string;
+  url?: string | null;
+  note?: string | null;
+  confidence?: number;
+  seen_at?: string;
+}
 
 export interface Contact {
   id: string;
@@ -93,6 +113,12 @@ export interface Contact {
   email_source: string | null;
   email_status: EmailStatus;
   email_confidence: number | null;
+  email_verified_at: string | null;
+  email_verification_method: string | null;
+  email_candidates: EmailCandidate[];
+  provenance: ProvenanceEntry[];
+  discovery_source: string | null;
+  review_status: ReviewStatus;
   discovery_score: number | null;
   notes: string | null;
   created_at: string;
@@ -177,6 +203,7 @@ export const ROLE_CATEGORIES: RoleCategory[] = [
   "other",
 ];
 export const EMAIL_STATUSES: EmailStatus[] = ["unknown", "guessed", "verified", "risky", "bounced"];
+export const REVIEW_STATUSES: ReviewStatus[] = ["ok", "review_required", "cleared"];
 export const EMPLOYMENT_TYPES = [
   "full-time",
   "part-time",
