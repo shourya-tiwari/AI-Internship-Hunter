@@ -504,13 +504,160 @@
       ]
     },
     {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/stages/outreach-gen:run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"correlation_id\": \"{{ $execution.id }}\" }",
+        "options": {
+          "timeout": 10000,
+          "retry": {
+            "retry": {
+              "maxTries": 3,
+              "waitBetweenTries": 5000
+            }
+          }
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000018",
+      "name": "Trigger outreach gen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3460,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 45,
+        "unit": "seconds"
+      },
+      "id": "d10-0000-4000-8000-000000000019",
+      "name": "Wait outreach",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3640,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/runs/{{ $('Trigger outreach gen').item.json.data.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000020",
+      "name": "Poll outreach",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3820,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "outreach-running",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "running",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000021",
+      "name": "Outreach running?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4000,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "outreach-failed",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "failed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000022",
+      "name": "Outreach failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4180,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Daily outreach-gen run failed: {{ $json.data.error }}"
+      },
+      "id": "d10-0000-4000-8000-000000000023",
+      "name": "Alert: outreach-gen failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        4360,
+        420
+      ]
+    },
+    {
       "parameters": {},
-      "id": "d10-0000-4000-8000-000000000017",
-      "name": "Contacts done (outreach chained in M5)",
+      "id": "d10-0000-4000-8000-000000000024",
+      "name": "Outreach done (drafts await approval)",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        3460,
+        4360,
         220
       ]
     }
@@ -745,7 +892,76 @@
         ],
         [
           {
-            "node": "Contacts done (outreach chained in M5)",
+            "node": "Trigger outreach gen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger outreach gen": {
+      "main": [
+        [
+          {
+            "node": "Wait outreach",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait outreach": {
+      "main": [
+        [
+          {
+            "node": "Poll outreach",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll outreach": {
+      "main": [
+        [
+          {
+            "node": "Outreach running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outreach running?": {
+      "main": [
+        [
+          {
+            "node": "Wait outreach",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outreach failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outreach failed?": {
+      "main": [
+        [
+          {
+            "node": "Alert: outreach-gen failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outreach done (drafts await approval)",
             "type": "main",
             "index": 0
           }
