@@ -12,6 +12,7 @@ import {
   Plug,
   Radar,
   Send,
+  ServerCog,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -32,8 +33,10 @@ const NAV = [
   { href: "/conversations", label: "Conversations", icon: MessagesSquare },
   { href: "/notifications", label: "Notifications", icon: Bell },
   { href: "/activity", label: "Activity", icon: Activity },
+  { href: "/reports", label: "Reports", icon: FileText },
   { href: "/resumes", label: "Resumes", icon: FileText },
   { href: "/providers", label: "Providers", icon: Plug },
+  { href: "/ops", label: "Operations", icon: ServerCog },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
