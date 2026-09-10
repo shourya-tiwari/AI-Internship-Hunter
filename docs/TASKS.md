@@ -424,6 +424,21 @@ and the event bus are deferred (no data / no consumer yet).
 
 ---
 
+## Post-v1.0.0 — user & deployment documentation
+
+### Docs
+- ☑ `GETTING_STARTED.md` — fresh-machine owner setup + operating guide (prerequisites, every
+  `.env` var, initial setup, first run, daily usage, troubleshooting, pre-send safety checklist,
+  dev-vs-prod, shutdown/backup, zero-to-operational checklist)
+- ☑ `README.md` — portfolio-quality rewrite (problem statement, Mermaid diagrams, per-subsystem
+  deep dives, milestone table, API/CI/deploy overview, known limitations, v2 roadmap)
+- ☑ Root `.env.example` — added the Gmail / readiness / timezone / M11 knobs already consumed by
+  `docker-compose.yml` but previously undocumented in the compose template
+- ☑ `CHANGELOG.md` — `[Unreleased] · Documentation` entry
+- ☐ Capture screenshots into `docs/screenshots/` (dashboard, queue, conversations, ops, activity)
+
+---
+
 ## Backlog / Future (M12+) — not scheduled
 
 - ⊘ LinkedIn provider · ⊘ Wellfound provider (behind `provider.experimental`)
