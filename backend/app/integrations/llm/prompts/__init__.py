@@ -26,6 +26,7 @@ ACTIVE_PROMPTS: dict[str, str] = {
     "outreach_linkedin": "outreach_linkedin_v1",
     "outreach_followup": "outreach_followup_v1",
     "personalization_score": "personalization_score_v1",
+    "reply_draft": "reply_draft_v1",
 }
 
 

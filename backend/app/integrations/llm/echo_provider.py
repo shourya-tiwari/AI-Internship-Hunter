@@ -56,6 +56,17 @@ class EchoLLMProvider:
                 ],
                 "confidence": 0.1,
             }
+        elif purpose == "reply_draft":
+            body = {
+                "subject": f"Re: Internship at {company}",
+                "body": (
+                    f"[offline] Thanks for the reply! Happy to share more or set up a quick call "
+                    f"about contributing at {company} ({tag}). Configure OPENAI_API_KEY for a "
+                    "real draft."
+                ),
+                "why_this_company": [],
+                "talking_points": ["[offline] no real analysis in offline mode"],
+            }
         elif purpose.startswith("outreach_"):
             is_linkedin = purpose == "outreach_linkedin"
             body = {

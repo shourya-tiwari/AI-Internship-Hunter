@@ -822,6 +822,157 @@ async def regenerate_message(
 
 
 # --------------------------------------------------------------------------- #
+# follow-ups + reply drafts (M8)                                              #
+# --------------------------------------------------------------------------- #
+
+
+def _target_for(session: Session, company: Company, contact: Contact) -> _Target:
+    research = session.scalar(
+        select(CompanyResearch).where(CompanyResearch.company_id == company.id)
+    )
+    tech = (research.technical or {}) if research else {}
+    return _Target(
+        company=company,
+        contact=contact,
+        research_text=_render_research(research),
+        job_title=None,
+        stack=[str(s) for s in [*tech.get("technologies", []), *tech.get("stack", [])]],
+        ai_domains=list(company.ai_domains or []),
+    )
+
+
+async def generate_followup(
+    session: Session,
+    cold_message_id: uuid.UUID,
+    followup_number: int,
+    *,
+    router: LLMRouter | None = None,
+) -> OutreachMessage:
+    """Generate ``follow_up_{n}`` from the cold email (used when M5 didn't pre-make it)."""
+    cold = session.get(OutreachMessage, cold_message_id)
+    if cold is None:
+        raise ValueError(f"no cold message {cold_message_id}")
+    company = session.get(Company, cold.company_id)
+    contact = session.get(Contact, cold.contact_id) if cold.contact_id else None
+    if company is None or contact is None:
+        raise ValueError("cold message is missing its company or contact")
+
+    settings_map = SettingsService(session).get_effective_map()
+    msg_type = OutreachType.FOLLOW_UP_1 if followup_number == 1 else OutreachType.FOLLOW_UP_2
+    generator = _Generator(
+        session,
+        router=router or build_router(settings_map),
+        ledger=AiLedgerService(session),
+        prompt_versions=dict(settings_map.get("ai.prompt_versions", {}) or {}),
+        threshold=int(settings_map.get("ai.personalization_threshold", 70)),
+        regenerate=bool(settings_map.get("outreach.regenerate_on_low_score", True)),
+    )
+    drafted = await generator.draft(
+        _target_for(session, company, contact), msg_type, previous_body=cold.body
+    )
+    return OutreachService(session).save_generation(
+        GenerationInput(
+            company_id=company.id,
+            contact_id=contact.id,
+            msg_type=msg_type,
+            draft=drafted.draft,
+            score=drafted.score,
+            model=drafted.model,
+            prompt_version=drafted.prompt_version,
+            resume_id=cold.resume_id,
+            parent_message_id=cold.id,
+            generations=drafted.generations,
+            needs_review=drafted.needs_review,
+        )
+    )
+
+
+async def generate_reply_draft(
+    session: Session, thread_id: uuid.UUID, *, router: LLMRouter | None = None
+) -> OutreachMessage | None:
+    """Draft a contextual response to a genuine inbound reply (manual-send only)."""
+    from app.domains.threads.models import InboundMessage, Thread
+
+    thread = session.get(Thread, thread_id)
+    if thread is None or thread.contact_id is None:
+        return None
+    company = session.get(Company, thread.company_id)
+    contact = session.get(Contact, thread.contact_id)
+    if company is None or contact is None:
+        return None
+
+    inbound = session.scalars(
+        select(InboundMessage)
+        .where(InboundMessage.thread_id == thread_id)
+        .order_by(InboundMessage.received_at)
+    ).all()
+    cold = session.scalars(
+        select(OutreachMessage)
+        .where(
+            OutreachMessage.company_id == company.id,
+            OutreachMessage.contact_id == contact.id,
+            OutreachMessage.type == OutreachType.COLD_EMAIL.value,
+        )
+        .order_by(OutreachMessage.created_at)
+    ).first()
+    lines = []
+    if cold is not None:
+        lines.append(f"[candidate → {contact.full_name}] {cold.body[:600]}")
+    for m in inbound:
+        lines.append(f"[{contact.full_name} → candidate] {(m.body or m.snippet or '')[:800]}")
+    thread_text = "\n\n".join(lines) or "(no thread text available)"
+
+    settings_map = SettingsService(session).get_effective_map()
+    target = _target_for(session, company, contact)
+    template = get_prompt("reply_draft", dict(settings_map.get("ai.prompt_versions", {}) or {}))
+    prompt = template.render(
+        repair_note="",
+        company_name=company.name,
+        recipient_name=contact.full_name,
+        recipient_role=contact.role_title or str(contact.role_category),
+        profile=profile_summary(session),
+        thread=thread_text,
+        research=target.research_text,
+    )
+    router = router or build_router(settings_map)
+    result = await router.complete_for("reply_draft", prompt, response_schema={"type": "object"})
+    try:
+        draft = OutreachDraft.model_validate(_extract_json(result.content))
+    except (ValueError, ValidationError) as exc:
+        logger.warning("reply_draft_invalid", thread_id=str(thread_id), error=str(exc))
+        return None
+
+    pv = resolve_version("reply_draft", dict(settings_map.get("ai.prompt_versions", {}) or {}))
+    AiLedgerService(session).record(
+        purpose="reply_draft",
+        model=result.model,
+        prompt_version=pv,
+        cache_key=_cache_key(pv, _stable_json({"thread": thread_text, "id": str(thread_id)})),
+        usage=RecordedUsage(
+            result.usage.input_tokens, result.usage.output_tokens, result.usage.cost_usd
+        ),
+        response=None,
+        status=LlmCallStatus.OK,
+        company_id=company.id,
+    )
+    return OutreachService(session).save_generation(
+        GenerationInput(
+            company_id=company.id,
+            contact_id=contact.id,
+            msg_type=OutreachType.REPLY_DRAFT,
+            draft=draft,
+            score=PersonalizationScore(),
+            model=result.model,
+            prompt_version=pv,
+            resume_id=None,
+            parent_message_id=cold.id if cold else None,
+            generations=[],
+            needs_review=False,
+        )
+    )
+
+
+# --------------------------------------------------------------------------- #
 # blocking wrappers (CLI / Celery)                                            #
 # --------------------------------------------------------------------------- #
 
