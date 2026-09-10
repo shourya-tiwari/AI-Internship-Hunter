@@ -1,7 +1,8 @@
 """Celery Beat schedule.
 
-M0 registers a single no-op heartbeat to prove the periodic loop works end to end.
-Real infrastructure tasks are added from M6 (email dispatch) and M8 (Gmail watch).
+Beat owns only the safety-critical loop (ADR-007): draining ``email_queue`` and
+keeping the Gmail token fresh so sending survives n8n downtime. M8 adds Gmail watch
+renewal here.
 """
 
 from __future__ import annotations
@@ -12,5 +13,13 @@ BEAT_SCHEDULE: dict[str, dict[str, Any]] = {
     "heartbeat": {
         "task": "workers.heartbeat",
         "schedule": 300.0,  # seconds
+    },
+    "drain-email-queue": {
+        "task": "workers.drain_email_queue",
+        "schedule": 120.0,  # every 2 minutes
+    },
+    "refresh-gmail-token": {
+        "task": "workers.refresh_gmail_token",
+        "schedule": 1800.0,  # every 30 minutes
     },
 }

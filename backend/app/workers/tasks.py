@@ -20,6 +20,38 @@ logger = get_logger(__name__)
 session_factory: Callable[[], AbstractContextManager[Session]] = session_scope
 
 
+@celery_app.task(name="workers.drain_email_queue")  # type: ignore[untyped-decorator]
+def drain_email_queue() -> dict[str, Any]:
+    """Beat-owned send loop (ADR-007). Sends due `scheduled` rows via Gmail."""
+    import asyncio
+
+    from app.domains.email.dispatcher import run_dispatch
+
+    bind_correlation_id(None)
+    with session_factory() as session:
+        stats = asyncio.run(run_dispatch(session))
+    logger.info("email_dispatch_done", stats=stats)
+    return {"ok": True, "stats": stats}
+
+
+@celery_app.task(name="workers.refresh_gmail_token")  # type: ignore[untyped-decorator]
+def refresh_gmail_token() -> dict[str, Any]:
+    """Refresh the Gmail access token ahead of expiry so a send never stalls on auth."""
+    import asyncio
+
+    from app.core.errors import DependencyUnavailableError
+    from app.domains.email.oauth_service import OAuthTokenService
+
+    bind_correlation_id(None)
+    with session_factory() as session:
+        try:
+            asyncio.run(OAuthTokenService(session).get_valid_access_token())
+        except DependencyUnavailableError as exc:
+            logger.info("gmail_token_refresh_skipped", reason=str(exc))
+            return {"ok": False, "reason": str(exc)}
+    return {"ok": True}
+
+
 @celery_app.task(name="workers.heartbeat")  # type: ignore[untyped-decorator]
 def heartbeat() -> dict[str, Any]:
     """No-op periodic task: proves Beat -> broker -> worker -> DB all work (M0)."""
