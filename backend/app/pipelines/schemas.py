@@ -56,6 +56,11 @@ class RunStageRequest(BaseModel):
     def force(self) -> bool:
         return bool(self.params.get("force"))
 
+    @property
+    def report_kinds(self) -> list[str] | None:
+        value = self.params.get("kinds")
+        return [str(v) for v in value] if isinstance(value, list) else None
+
 
 class RunTriggerResponse(BaseModel):
     run_id: uuid.UUID

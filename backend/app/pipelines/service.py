@@ -18,6 +18,7 @@ from app.pipelines.followups import FOLLOWUPS_KIND
 from app.pipelines.models import PipelineRun, RunTrigger
 from app.pipelines.outreach_gen import OUTREACH_GEN_KIND
 from app.pipelines.reply_scan import REPLY_SCAN_KIND
+from app.pipelines.reporting import REPORTING_KIND
 from app.pipelines.repository import PipelineRunRepository, RunFilters
 from app.pipelines.research import RESEARCH_KIND
 from app.pipelines.schemas import (
@@ -33,6 +34,7 @@ _STAGE_KINDS = {
     "outreach-gen": OUTREACH_GEN_KIND,
     "reply-scan": REPLY_SCAN_KIND,
     "followups": FOLLOWUPS_KIND,
+    "daily-report": REPORTING_KIND,
 }
 
 
