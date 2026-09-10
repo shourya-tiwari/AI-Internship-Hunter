@@ -33,3 +33,9 @@ celery_app.conf.update(
 from app.wiring import register_consumers  # noqa: E402
 
 register_consumers()
+
+if _settings.otel_enabled:  # optional distributed tracing (M11)
+    from app.core.observability import init_tracing, instrument_celery
+
+    if init_tracing(_settings):
+        instrument_celery()

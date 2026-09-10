@@ -29,6 +29,9 @@ os.environ.update(
     OWNER_EMAIL="owner@test.local",
     READINESS_CHECKS="database",
     LOG_JSON="false",
+    # M11: the token bucket is exercised directly in test_ratelimit.py; keep it out
+    # of the way of the hundreds of requests the rest of the suite makes.
+    RATE_LIMIT_ENABLED="false",
     RESUME_STORAGE_DIR=tempfile.mkdtemp(prefix="aih-resumes-"),
     # deterministic Fernet key for the Gmail-token encryption tests (M6)
     TOKEN_ENCRYPTION_KEY="wVNyJ0W08XDGINsPynu03RSbgNwQIkxcTfq_iW8Iq-I=",

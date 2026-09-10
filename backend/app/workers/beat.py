@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from celery.schedules import crontab
+
 BEAT_SCHEDULE: dict[str, dict[str, Any]] = {
     "heartbeat": {
         "task": "workers.heartbeat",
@@ -25,5 +27,11 @@ BEAT_SCHEDULE: dict[str, dict[str, Any]] = {
     "deliver-notifications": {
         "task": "workers.deliver_notifications",
         "schedule": 60.0,  # every minute (M9) - retries with exponential backoff
+    },
+    # M11: nightly data-retention purge fallback. n8n `40-retention` is the primary
+    # trigger; this keeps it running if n8n is down. 03:17 UTC to dodge the report cron.
+    "retention-purge": {
+        "task": "workers.run_retention_beat",
+        "schedule": crontab(hour=3, minute=17),
     },
 }

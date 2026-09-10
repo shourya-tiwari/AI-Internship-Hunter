@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     # -- Observability ------------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = True
+    # OpenTelemetry (M11). Off unless enabled AND the `otel` extra is installed.
+    # `pip install -e ".[otel]"`; set OTEL_EXPORTER_OTLP_ENDPOINT to your collector.
+    otel_enabled: bool = False
+    otel_service_name: str = "aih-backend"
+    otel_exporter_otlp_endpoint: str | None = None
 
     # -- LLM / AI research (M3, ADR-010 / ADR-025) ---------------------------
     # Behaviour knobs (routing, budget, prompt versions) live in the ``settings``
@@ -114,6 +119,13 @@ class Settings(BaseSettings):
     discovery_per_host_min_interval: float = 1.0
     discovery_max_retries: int = 3
     discovery_respect_robots: bool = True
+
+    # -- API rate limiting (M11) ----------------------------------------------
+    # In-process sliding-window limiter keyed by bearer token (or client IP).
+    # Generous for a single operator + n8n; trips only on a runaway loop.
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = 240
+    rate_limit_burst: int = 40
 
     # -- Health / readiness -----------------------------------------------------
     # Which dependencies must be healthy for ``/health/ready`` to report ready.
