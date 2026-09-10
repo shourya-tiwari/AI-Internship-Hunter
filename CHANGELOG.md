@@ -6,6 +6,33 @@ All notable changes to **AI Internship Hunter**. Milestone-based (see
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/). This project has
 no public release cadence yet; each milestone lands on `main` behind a PR.
 
+## [Unreleased]
+
+### Documentation
+
+**Added**
+- **`GETTING_STARTED.md`** — end-to-end owner setup + operating guide: prerequisites (software
+  versions, accounts, Google Workspace / Gmail, n8n, Supabase), every `.env` variable (required
+  vs optional, where each value comes from), initial setup (clone → secrets → `.env` → Docker or
+  local dev → migrations → Gmail OAuth → notifications → AI → n8n → workflow import → sending
+  domain + DNS), the first-run sequence, a daily-usage workflow, verification + troubleshooting
+  (health / CLI / Docker / logs / n8n / Gmail / DB / AI / notifications / queue), a
+  pre-send **safety checklist**, dev-vs-Docker-vs-production, shutdown / restart / backup, and a
+  zero-to-operational checkbox list.
+
+**Changed**
+- **`README.md`** — rewritten as a portfolio-quality overview: problem statement, capability
+  table, Mermaid architecture + pipeline + queue-state-machine diagrams, per-subsystem deep
+  dives (LLM / discovery / enrichment / outreach / queue / bulk / replies / event bus /
+  analytics / reliability / security), n8n-vs-FastAPI-vs-Celery ownership, tech stack, milestone
+  table, quick start, API overview, testing/CI, deployment, an example end-to-end run, v1.0.0
+  status, known limitations, and the v2 roadmap.
+- **`.env.example`** (root) — added the Gmail block (`TOKEN_ENCRYPTION_KEY`, `GOOGLE_CLIENT_ID`,
+  `GOOGLE_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `GMAIL_SENDING_DOMAIN`), `READINESS_CHECKS`,
+  `RESUME_STORAGE_DIR`, `GENERIC_TIMEZONE`, and the M11 observability/limit knobs — all already
+  consumed by `docker-compose.yml` / `app/core/config.py` but previously undocumented in the
+  compose template.
+
 ## [1.0.0] — 2026-09-10
 
 First tagged release. M0–M11 complete. See the milestone sections below for the full history;
