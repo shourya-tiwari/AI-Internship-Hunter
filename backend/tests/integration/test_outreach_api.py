@@ -93,17 +93,24 @@ def test_patch_empty_is_422(
     )
 
 
-def test_approve_then_reject_conflict(
+def test_approve_enqueues_then_reject_cancels(
     client: TestClient, owner_headers: Headers, db_session: Session
 ) -> None:
     msg = _seed_message(db_session)
     ok = client.post(f"/api/v1/outreach/{msg.id}/approve", headers=owner_headers)
-    assert ok.status_code == 200 and ok.json()["data"]["status"] == "approved"
-    # superseding a sent/superseded message is a conflict; approved can still be rejected
+    assert ok.status_code == 200
+    data = ok.json()["data"]
+    assert data["message"]["status"] == "approved"
+    assert data["queue"] is not None and data["queue"]["status"] == "scheduled"
+
     rej = client.post(
         f"/api/v1/outreach/{msg.id}/reject", headers=owner_headers, json={"reason": "wrong angle"}
     )
     assert rej.status_code == 200 and rej.json()["data"]["status"] == "rejected"
+    from app.domains.email.models import EmailQueue
+
+    q = db_session.get(EmailQueue, data["queue"]["id"])
+    assert q is not None and q.status == "cancelled"
 
 
 def test_regenerate_supersedes_and_rescore(
