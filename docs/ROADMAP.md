@@ -414,8 +414,19 @@ follow-ups stop on a real reply; a company reply pauses that company's queue.
 
 ## Phase I — Notifications & reporting
 
-### M9 — Smart notifications
+### M9 — Smart notifications ✅ (shipped with M10)
 **Goal:** the user is proactively notified of the events that matter, on Telegram/Discord/email.
+
+**As built:** in-process `EventBus` (`app/core/events.py`, ADR-031) with 14 event types; consumers
+registered once in `app/wiring.py` (FastAPI + Celery). `notifications` table + `NotificationService`;
+`integrations/notify/{telegram,discord,email_channel}` over raw httpx behind `NotificationProvider`.
+Routing matrix in `settings["notifications.routes"]` (per-event → channels) with a
+`notifications.default_channels` fallback for `HIGH_SIGNAL_EVENTS`. `record` writes one `pending`
+row per channel in the emitter's transaction; a Beat loop `deliver_notifications` (60 s) sends with
+exponential backoff (`retrying` → `failed` at `max_attempts`), `skipped` when a channel is
+unconfigured. 6 h payload-`dedup` window. Endpoints: `GET /notifications`, `POST /notifications:test`,
+`GET /notifications/{id}`, `POST /notifications/{id}/{retry,resend}`. UI: Notifications page
+(filters, retry, resend, test). n8n keeps only its workflow-health alerts.
 
 **Scope**
 - Domain event bus; `notifications` table; `notify/*` adapters (telegram, discord, email_channel)
@@ -436,9 +447,19 @@ follow-ups stop on a real reply; a company reply pauses that company's queue.
 
 ---
 
-### M10 — Daily intelligence report, weekly analytics, dashboard
+### M10 — Daily intelligence report, weekly analytics, dashboard ✅
 **Goal:** the morning report, the Sunday analytics rollup, and a dashboard that matches the spec's
 Feature 8.
+
+**As built (ADR-032):** `activity_log` table (event bus's 2nd consumer, `record_activity`; pg_trgm
+GIN index on a lowercased `search` column) powers the searchable timeline
+(`GET /analytics/timeline`, base64 cursor). `reports` table (idempotent on `(kind, period_key)`);
+`pipelines/reporting.py` renders daily/weekly/monthly Markdown; `daily-report:run` stage + Celery
+task + `30-daily-report.json` n8n cron. `AnalyticsService` (read-only, counts over the live tables —
+numbers reconcile by construction): `/dashboard/summary`, `/analytics/{funnel,activity,timeline,
+discovery,research,queue,gmail,events}`, `/reports/{kind}`, `/analytics/export` (streaming CSV, 8
+datasets). Old `/analytics/{ai-spend,outreach}` kept. UI: rebuilt dashboard (all spec metrics +
+inline-SVG bar/line/funnel charts), Activity timeline page, CSV export buttons.
 
 **Scope**
 - `daily_reports` / `weekly_reports` (idempotent on period key); markdown renderer.
