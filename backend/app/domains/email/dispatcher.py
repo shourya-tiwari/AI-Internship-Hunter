@@ -17,13 +17,16 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import UTC, datetime
+from functools import partial
 
 from sqlalchemy.orm import Session
 
 from app.core.errors import DependencyUnavailableError
 from app.core.logging import get_logger
+from app.core.resilience import CircuitBreaker, CircuitOpenError
 from app.domains.companies.models import Company
 from app.domains.email.bounce import BounceService, looks_like_bounce
+from app.domains.email.compliance import ensure_opt_out_footer
 from app.domains.email.models import EmailQueue
 from app.domains.email.oauth_service import OAuthTokenService
 from app.domains.email.policy import SendingSnapshot, evaluate
@@ -116,10 +119,21 @@ async def run_dispatch(
         svc.mark_sending(row)
         session.commit()  # in-flight row is durable before the network call
 
+        breaker = CircuitBreaker("gmail:send", fail_max=4, reset_after=120.0)
         try:
             if access_token is None:
                 access_token, sender_email = await oauth.get_valid_access_token()
-            result = await gmail.send(access_token, _build_email(ctx, sender_email, storage))
+            result = await breaker.call(
+                partial(gmail.send, access_token, _build_email(ctx, sender_email, storage)),
+                count_as_failure=GmailTransientError,
+            )
+        except CircuitOpenError as exc:
+            # Gmail looks down - reschedule this row and stop the batch.
+            svc.mark_failed(row, str(exc), permanent=False)
+            stats["failed"] += 1
+            session.commit()
+            logger.warning("dispatch_stopped_circuit_open")
+            break
         except (GmailPermanentError, DependencyUnavailableError) as exc:
             if isinstance(exc, GmailPermanentError) and looks_like_bounce(str(exc)):
                 BounceService(session).record_bounce(
@@ -168,7 +182,7 @@ def _build_email(
     return OutgoingEmail(
         to_email=ctx.to_email,
         subject=ctx.subject,
-        body_text=ctx.body,
+        body_text=ensure_opt_out_footer(ctx.body),
         from_email=ctx.from_email or sender_email or "",
         from_name=ctx.from_name,
         attachments=attachments,

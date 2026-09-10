@@ -112,6 +112,16 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "notifications.default_channels": ["telegram"],
     "notifications.max_attempts": 5,
     "notifications.retry_base_seconds": 60,
+    # -- Data retention / purge (M11, ADR-034) ------------------------------
+    "retention.activity_log_days": 180,
+    "retention.llm_calls_days": 120,
+    "retention.raw_payload_days": 90,
+    "retention.pipeline_run_days": 90,
+    "retention.notification_days": 90,
+    "retention.idempotency_key_hours": 48,
+    # GDPR: unengaged contacts (no outreach, no thread) are hard-deleted + suppressed
+    # after this many days. docs/compliance.md.
+    "retention.unengaged_contact_days": 365,
 }
 
 # Prefixes that a settings key must start with to be accepted by PATCH /settings.
@@ -125,4 +135,5 @@ KNOWN_PREFIXES: tuple[str, ...] = (
     "ai.",
     "scoring.",
     "notifications.",
+    "retention.",
 )

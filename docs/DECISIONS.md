@@ -934,6 +934,88 @@ are computed on each request; fine at single-user scale.
 
 ---
 
+## ADR-033 — Production hardening: in-process circuit breakers, a DB dead-letter queue, Idempotency-Key replay
+
+**Status:** Accepted (M11)
+
+**Context.** M11 makes v1.0 resilient without adding infrastructure. Three gaps: (1) a hostile or
+dead upstream (LLM / Gmail / a notification webhook) makes every call time out and burns the whole
+batch budget; (2) a Celery task that exhausts its retries vanishes — the failure is logged but not
+requeryable or requeueable; (3) n8n retries a `POST /stages/{stage}:run` on a network blip and
+double-triggers the work.
+
+**Decision.**
+- **`core/resilience.py`** — a `tenacity`-backed `retry_async` + a process-local `CircuitBreaker`
+  (open after N consecutive failures, half-open after a cooldown, single probe call). `count_as_failure`
+  narrows which exceptions trip it (transient/timeout only, not a malformed-response error). Wrapped
+  around the LLM router (per provider key), the Gmail dispatcher send, and each notification channel.
+  Leaf module — no app imports. State is process-local (fine for the single container; move to Redis
+  if ever scaled out) and observable via `all_breakers()` → `/metrics` + `/admin/diagnostics`.
+- **`dead_letter_tasks`** + `DeadLetterService`. Pipeline-stage tasks run on a `ResilientTask` base:
+  `autoretry_for` a fixed set of infra errors (`OperationalError`, `DBAPIError`, redis connection /
+  timeout) with exponential backoff; `on_failure` writes the task name + args + traceback to
+  `dead_letter_tasks`. `RunCancelled` is excluded (operator action, not a fault). Requeue is gated by
+  a **fixed task-name allow-list** so it is not an arbitrary-execution primitive.
+  `/admin/dead-letters*` (owner) + a `/ops` UI page.
+- **`idempotency_keys`** + `IdempotencyService`. `POST /stages/*:run` all route through one
+  `_trigger()` helper: `lookup(Idempotency-Key, method, path)` after auth → a hit replays the stored
+  `202` envelope without re-triggering; on a miss the key is `store()`d **in the same transaction**
+  that creates the `pipeline_runs` row, so the key and the side effect commit atomically. Scoped to
+  `(key, method, path)` — the same value on another route is independent. Swept by the retention job.
+- **Metrics** without `prometheus_client`: `MetricsService` produces the exposition text and a JSON
+  snapshot by hand (all gauges) — queue depth, send rate, AI spend MTD, notification/pipeline
+  failures, dead-letter depth, breaker state.
+- **Optional OpenTelemetry** (`core/observability.py`) — inert unless `OTEL_ENABLED` **and** the
+  `otel` extra is installed; auto-instruments FastAPI / httpx / SQLAlchemy / Celery over OTLP.
+- **API rate limiting** (`core/ratelimit.py`) — token-bucket ASGI middleware keyed by bearer token
+  (or client IP), `/health` exempt, `429` + `problem+json` + `Retry-After`. Generous defaults; trips
+  only on a runaway client.
+
+**Alternatives.** A real message-queue DLX / Celery's `task_reject_on_worker_lost` alone (rejected:
+no requeue tooling, no visibility); `pybreaker` (rejected: another dep for ~40 lines); Redis-backed
+idempotency (rejected: the DB row already exists, one write is cheaper than a round-trip);
+`prometheus_client` / `slowapi` (rejected: the hand-rolled versions are tiny and dependency-free).
+
+**Consequences.** New tables `dead_letter_tasks`, `idempotency_keys` (migration `0011`). New optional
+extra `[otel]`. Breaker + rate-limit state does not survive a container restart (acceptable).
+
+---
+
+## ADR-034 — Data-retention purge as a pipeline stage; unengaged contacts hard-deleted + suppressed
+
+**Status:** Accepted (M11)
+
+**Context.** `docs/compliance.md` commits to a 12-month retention limit for un-engaged contacts, and
+`activity_log` / `llm_calls` / `company_sources.raw_payload` grow without bound. This needs a
+bounded, tunable, auditable purge that can never run away.
+
+**Decision.**
+- **`pipelines/retention.py`** + a `retention:run` stage (same shape as every other stage — n8n
+  `40-retention` at 03:00 is primary, a Beat job at 03:17 is the fallback). Each step is one bounded
+  `DELETE`/`UPDATE` over one table: `activity_log` / `llm_calls` / `pipeline_runs` past their TTL;
+  `company_sources.raw_payload` **nulled** (row + provenance kept, blob dropped); terminal
+  `notifications`; `idempotency_keys`; and **unengaged contacts** (no `outreach_messages`, no
+  `threads`, `created_at` older than `retention.unengaged_contact_days`, default 365) **hard-deleted**
+  with a `suppression_list` entry (`reason=retention`) so re-discovery cannot re-add them.
+- Windows come from `settings["retention.*"]` and are **floored** in code (min 7 days / 1 hour /
+  90 days for contacts) so a fat-fingered `0` cannot wipe a table.
+- **`suppression_list` is never touched** by the purge — it is the enforcement record.
+- `dry_run` reports the counts without writing. Every run is a `pipeline_runs` row with per-table
+  counts in `stats`.
+- GDPR data-subject flows live in `domains/ops/gdpr.py`: `GET /gdpr/export?email=` (Subject Access
+  Request — everything the system holds about an address) and `POST /gdpr/erase` (hard-delete every
+  matching contact + suppress). `DELETE /contacts/{id}?suppress=true` remains the per-contact path.
+- New `SuppressionReason.RETENTION`; migration `0011` widens the `suppression_list` reason CHECK.
+
+**Alternatives.** A cron `DELETE` in SQL (rejected: no dry-run, no audit trail, no floor);
+soft-deleting unengaged contacts (rejected: they would still be re-discovered, and compliance wants
+them gone); a separate `gdpr` domain (rejected: `ops` already owns the operational plumbing).
+
+**Consequences.** Nightly writes. The unengaged-contact purge is destructive and irreversible by
+design — the floor + `dry_run` + count-asserting tests are the guardrails.
+
+---
+
 ## Open questions (to resolve before the dependent milestone)
 
 | # | Question | Blocks | Leaning |

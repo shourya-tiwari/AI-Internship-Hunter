@@ -24,6 +24,8 @@ class SuppressionReason(StrEnum):
     OPT_OUT = "opt_out"
     MANUAL = "manual"
     GDPR = "gdpr"
+    #: hard-deleted by the M11 retention purge (unengaged > 12 months)
+    RETENTION = "retention"
 
 
 class SuppressionEntry(Base):
@@ -31,7 +33,8 @@ class SuppressionEntry(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('email', 'domain')", name="kind"),
         CheckConstraint(
-            "reason IN ('bounce', 'complaint', 'opt_out', 'manual', 'gdpr')", name="reason"
+            "reason IN ('bounce', 'complaint', 'opt_out', 'manual', 'gdpr', 'retention')",
+            name="reason",
         ),
     )
 

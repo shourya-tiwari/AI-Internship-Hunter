@@ -2355,15 +2355,33 @@
         ],
         "summary": "Run Discovery Stage",
         "operationId": "run_discovery_stage_api_v1_pipeline_stages_discovery_run_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RunStageRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -2396,15 +2414,33 @@
         ],
         "summary": "Run Research Stage",
         "operationId": "run_research_stage_api_v1_pipeline_stages_research_run_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RunStageRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -2437,15 +2473,33 @@
         ],
         "summary": "Run Contact Discovery Stage",
         "operationId": "run_contact_discovery_stage_api_v1_pipeline_stages_contact_discovery_run_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RunStageRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -2478,15 +2532,33 @@
         ],
         "summary": "Run Outreach Gen Stage",
         "operationId": "run_outreach_gen_stage_api_v1_pipeline_stages_outreach_gen_run_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RunStageRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -2519,15 +2591,33 @@
         ],
         "summary": "Run Reply Scan Stage",
         "operationId": "run_reply_scan_stage_api_v1_pipeline_stages_reply_scan_run_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RunStageRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -2560,15 +2650,33 @@
         ],
         "summary": "Run Followups Stage",
         "operationId": "run_followups_stage_api_v1_pipeline_stages_followups_run_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RunStageRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -2602,15 +2710,93 @@
         "summary": "Run Daily Report Stage",
         "description": "Generate the daily (or weekly/monthly via ``params.kinds``) summary report (M10).",
         "operationId": "run_daily_report_stage_api_v1_pipeline_stages_daily_report_run_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RunStageRequest"
               }
             }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunTriggerResponse_"
+                }
+              }
+            }
           },
-          "required": true
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/stages/retention:run": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Run Retention Stage",
+        "description": "Purge stale activity_log / llm_calls / raw payloads and unengaged contacts (M11).",
+        "operationId": "run_retention_stage_api_v1_pipeline_stages_retention_run_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunStageRequest"
+              }
+            }
+          }
         },
         "responses": {
           "202": {
@@ -4753,6 +4939,318 @@
           }
         }
       }
+    },
+    "/api/v1/admin/dead-letters": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "List Dead Letters",
+        "operationId": "list_dead_letters_api_v1_admin_dead_letters_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(pending|requeued|discarded)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_DeadLetterRead__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/dead-letters/{dlq_id}": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Dead Letter",
+        "operationId": "get_dead_letter_api_v1_admin_dead_letters__dlq_id__get",
+        "parameters": [
+          {
+            "name": "dlq_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dlq Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DeadLetterRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Discard Dead Letter",
+        "operationId": "discard_dead_letter_api_v1_admin_dead_letters__dlq_id__delete",
+        "parameters": [
+          {
+            "name": "dlq_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dlq Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/dead-letters/{dlq_id}/requeue": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Requeue Dead Letter",
+        "operationId": "requeue_dead_letter_api_v1_admin_dead_letters__dlq_id__requeue_post",
+        "parameters": [
+          {
+            "name": "dlq_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dlq Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RequeueResult_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/diagnostics": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Diagnostics",
+        "operationId": "diagnostics_api_v1_admin_diagnostics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_str__Any__"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Metrics",
+        "operationId": "metrics_api_v1_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gdpr/export": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Gdpr Export",
+        "operationId": "gdpr_export_api_v1_gdpr_export_get",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "title": "Email"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_GdprExport_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gdpr/erase": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Gdpr Erase",
+        "operationId": "gdpr_erase_api_v1_gdpr_erase_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_EraseResult_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6208,6 +6706,94 @@
         "type": "object",
         "title": "ContactUpdate"
       },
+      "DeadLetterRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "task_name": {
+            "type": "string",
+            "title": "Task Name"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_args": {
+            "items": {},
+            "type": "array",
+            "title": "Task Args"
+          },
+          "task_kwargs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Task Kwargs"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error"
+          },
+          "retries": {
+            "type": "integer",
+            "title": "Retries"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "correlation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlation Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "handled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handled At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "task_name",
+          "task_id",
+          "task_args",
+          "task_kwargs",
+          "error",
+          "retries",
+          "status",
+          "correlation_id",
+          "created_at",
+          "handled_at"
+        ],
+        "title": "DeadLetterRead"
+      },
       "EmailEventRead": {
         "properties": {
           "id": {
@@ -6619,6 +7205,18 @@
         ],
         "title": "Envelope[ContactRead]"
       },
+      "Envelope_DeadLetterRead_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DeadLetterRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[DeadLetterRead]"
+      },
       "Envelope_EmailQueueDetail_": {
         "properties": {
           "data": {
@@ -6642,6 +7240,30 @@
           "data"
         ],
         "title": "Envelope[EmailQueueRead]"
+      },
+      "Envelope_EraseResult_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EraseResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[EraseResult]"
+      },
+      "Envelope_GdprExport_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GdprExport"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[GdprExport]"
       },
       "Envelope_GmailAuthUrlRead_": {
         "properties": {
@@ -6787,6 +7409,18 @@
         ],
         "title": "Envelope[ReportRead]"
       },
+      "Envelope_RequeueResult_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RequeueResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[RequeueResult]"
+      },
       "Envelope_ResumeRead_": {
         "properties": {
           "data": {
@@ -6901,6 +7535,22 @@
         ],
         "title": "Envelope[list[CompanyResearchVersionRead]]"
       },
+      "Envelope_list_DeadLetterRead__": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DeadLetterRead"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[list[DeadLetterRead]]"
+      },
       "Envelope_list_EmailQueueRead__": {
         "properties": {
           "data": {
@@ -6981,6 +7631,92 @@
           "data"
         ],
         "title": "Envelope[list[str]]"
+      },
+      "EraseResult": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "contacts_deleted": {
+            "type": "integer",
+            "title": "Contacts Deleted"
+          },
+          "suppressed": {
+            "type": "boolean",
+            "title": "Suppressed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "contacts_deleted",
+          "suppressed"
+        ],
+        "title": "EraseResult"
+      },
+      "GdprExport": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "contacts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Contacts"
+          },
+          "outreach_messages": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Outreach Messages"
+          },
+          "threads": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Threads"
+          },
+          "suppression": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Suppression"
+          },
+          "company_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Company Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "generated_at",
+          "contacts",
+          "outreach_messages",
+          "threads",
+          "suppression",
+          "company_ids"
+        ],
+        "title": "GdprExport"
       },
       "GmailAuthUrlRead": {
         "properties": {
@@ -8872,6 +9608,19 @@
           "updated_at"
         ],
         "title": "ReportRead"
+      },
+      "RequeueResult": {
+        "properties": {
+          "requeued": {
+            "type": "string",
+            "title": "Requeued"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requeued"
+        ],
+        "title": "RequeueResult"
       },
       "RescheduleRequest": {
         "properties": {
