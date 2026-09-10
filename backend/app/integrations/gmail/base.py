@@ -16,7 +16,6 @@ from email.mime.text import MIMEText
 from email.utils import formataddr
 from typing import Protocol
 
-# Send + read-only scope now; the reply/watch scopes are added in M8.
 GMAIL_SCOPES = (
     "https://www.googleapis.com/auth/gmail.send",
     "https://www.googleapis.com/auth/gmail.readonly",
@@ -109,6 +108,28 @@ class SentEmail:
     gmail_thread_id: str
 
 
+@dataclass(slots=True)
+class InboundMessage:
+    """A parsed inbound Gmail message (M8)."""
+
+    gmail_message_id: str
+    gmail_thread_id: str
+    from_email: str
+    from_name: str
+    subject: str
+    snippet: str
+    body_text: str
+    received_at: datetime
+    headers: dict[str, str] = field(default_factory=dict)
+    label_ids: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class HistoryPage:
+    message_ids: list[str]
+    new_history_id: str | None
+
+
 class GmailClient(Protocol):
     def authorization_url(self, state: str) -> str: ...
 
@@ -117,6 +138,16 @@ class GmailClient(Protocol):
     async def refresh(self, refresh_token: str) -> OAuthTokenSet: ...
 
     async def send(self, access_token: str, email: OutgoingEmail) -> SentEmail: ...
+
+    async def get_profile(self, access_token: str) -> dict[str, str]: ...
+
+    async def list_history(self, access_token: str, start_history_id: str) -> HistoryPage: ...
+
+    async def list_message_ids(
+        self, access_token: str, query: str, *, max_results: int = 50
+    ) -> list[str]: ...
+
+    async def get_message(self, access_token: str, message_id: str) -> InboundMessage: ...
 
 
 def build_gmail_client() -> GmailClient:
