@@ -1,0 +1,207 @@
+{
+  "name": "20 - Reply scan + follow-ups",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "minutes", "minutesInterval": 15 }] } },
+      "id": "r20-0000-4000-8000-000000000001",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/stages/reply-scan:run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"correlation_id\": \"{{ $execution.id }}\" }",
+        "options": { "timeout": 10000, "retry": { "retry": { "maxTries": 3, "waitBetweenTries": 5000 } } }
+      },
+      "id": "r20-0000-4000-8000-000000000002",
+      "name": "Trigger reply-scan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": { "amount": 20, "unit": "seconds" },
+      "id": "r20-0000-4000-8000-000000000003",
+      "name": "Wait scan",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/runs/{{ $('Trigger reply-scan').item.json.data.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }]
+        },
+        "options": { "timeout": 10000 }
+      },
+      "id": "r20-0000-4000-8000-000000000004",
+      "name": "Poll scan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "scan-running",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "running",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "r20-0000-4000-8000-000000000005",
+      "name": "Scan running?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/stages/followups:run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"correlation_id\": \"{{ $execution.id }}\" }",
+        "options": { "timeout": 10000, "retry": { "retry": { "maxTries": 3, "waitBetweenTries": 5000 } } }
+      },
+      "id": "r20-0000-4000-8000-000000000006",
+      "name": "Trigger followups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1220, 380]
+    },
+    {
+      "parameters": { "amount": 30, "unit": "seconds" },
+      "id": "r20-0000-4000-8000-000000000007",
+      "name": "Wait followups",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1400, 380]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/runs/{{ $('Trigger followups').item.json.data.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }]
+        },
+        "options": { "timeout": 10000 }
+      },
+      "id": "r20-0000-4000-8000-000000000008",
+      "name": "Poll followups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1580, 380]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "fu-running",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "running",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "r20-0000-4000-8000-000000000009",
+      "name": "Followups running?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1760, 380]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "fu-failed",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "failed",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "r20-0000-4000-8000-000000000010",
+      "name": "Any failure?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1940, 460]
+    },
+    {
+      "parameters": { "errorMessage": "=Reply/follow-up sweep failed: {{ $json.data.error }}" },
+      "id": "r20-0000-4000-8000-000000000011",
+      "name": "Alert: sweep failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [2120, 540]
+    },
+    {
+      "parameters": {},
+      "id": "r20-0000-4000-8000-000000000012",
+      "name": "Done",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [2120, 380]
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": { "main": [[{ "node": "Trigger reply-scan", "type": "main", "index": 0 }]] },
+    "Trigger reply-scan": { "main": [[{ "node": "Wait scan", "type": "main", "index": 0 }]] },
+    "Wait scan": { "main": [[{ "node": "Poll scan", "type": "main", "index": 0 }]] },
+    "Poll scan": { "main": [[{ "node": "Scan running?", "type": "main", "index": 0 }]] },
+    "Scan running?": {
+      "main": [
+        [{ "node": "Wait scan", "type": "main", "index": 0 }],
+        [{ "node": "Trigger followups", "type": "main", "index": 0 }]
+      ]
+    },
+    "Trigger followups": { "main": [[{ "node": "Wait followups", "type": "main", "index": 0 }]] },
+    "Wait followups": { "main": [[{ "node": "Poll followups", "type": "main", "index": 0 }]] },
+    "Poll followups": { "main": [[{ "node": "Followups running?", "type": "main", "index": 0 }]] },
+    "Followups running?": {
+      "main": [
+        [{ "node": "Wait followups", "type": "main", "index": 0 }],
+        [{ "node": "Any failure?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Any failure?": {
+      "main": [
+        [{ "node": "Alert: sweep failed", "type": "main", "index": 0 }],
+        [{ "node": "Done", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "pinData": {},
+  "tags": ["automation", "m8", "replies"]
+}
