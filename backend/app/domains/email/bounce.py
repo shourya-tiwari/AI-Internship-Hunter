@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.events import SENDING_AUTO_PAUSED, DomainEvent, publish
 from app.core.logging import get_logger
 from app.domains.contacts.enums import EmailStatus
 from app.domains.contacts.models import Contact
@@ -92,6 +93,24 @@ class BounceService:
                 bounced=bounced,
                 sent=sent,
                 threshold=threshold,
+            )
+            publish(
+                DomainEvent(
+                    name=SENDING_AUTO_PAUSED,
+                    title="Sending auto-paused — bounce rate too high",
+                    summary=f"{bounced}/{sent} bounced ({rate * 100:.1f}%) "
+                    f"over the last {window_h}h — global send stop engaged",
+                    entity_type=None,
+                    payload={
+                        "reason": "bounce_rate",
+                        "rate": round(rate, 4),
+                        "bounced": bounced,
+                        "sent": sent,
+                        "threshold": threshold,
+                        "dedup": f"bounce_pause:{datetime.now(UTC):%Y-%m-%dT%H}",
+                    },
+                ),
+                self._session,
             )
             return True
         return False

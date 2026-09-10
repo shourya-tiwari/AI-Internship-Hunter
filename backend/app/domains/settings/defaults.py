@@ -103,8 +103,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "stack_match": 0.10,
         "location_fit": 0.10,
     },
-    # -- Notifications ----------------------------------------------------------
+    # -- Notifications (M9, ADR-031) ------------------------------------------
+    "notifications.enabled": True,
+    # per-event -> [channel, ...] routing matrix. An event absent here falls back
+    # to notifications.default_channels iff it is a HIGH_SIGNAL_EVENTS member.
     "notifications.routes": {},
+    # channels used for high-signal events when no explicit route is set
+    "notifications.default_channels": ["telegram"],
+    "notifications.max_attempts": 5,
+    "notifications.retry_base_seconds": 60,
 }
 
 # Prefixes that a settings key must start with to be accepted by PATCH /settings.

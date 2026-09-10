@@ -90,6 +90,15 @@ class Settings(BaseSettings):
     # Fernet key (urlsafe base64, 32 bytes) used to encrypt `oauth_tokens` at rest.
     token_encryption_key: str | None = None
 
+    # -- Notifications (M9, ADR-031) --------------------------------------
+    telegram_bot_token: str | None = None
+    telegram_chat_id: str | None = None
+    discord_webhook_url: str | None = None
+    # Address the "email" notification channel sends to (via the connected Gmail
+    # account). Defaults to the operator's own inbox at runtime if unset.
+    notify_email_to: str | None = None
+    notify_http_timeout: float = 15.0
+
     # -- Outreach / resumes (M5) --------------------------------------------
     # Where uploaded resume files are stored. Local dir for self-hosted; a
     # Supabase Storage bucket URI once provisioned (ADR-006). The DB row keeps the

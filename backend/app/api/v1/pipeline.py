@@ -33,6 +33,7 @@ from app.workers.tasks import (
     run_followups_task,
     run_outreach_gen_task,
     run_reply_scan_task,
+    run_reporting_task,
     run_research_task,
 )
 
@@ -146,6 +147,24 @@ def run_followups_stage(
     )
     session.commit()
     run_followups_task.delay(str(run.id), payload.correlation_id)
+    return Envelope(data=RunTriggerResponse(run_id=run.id, kind=run.kind, status=run.status))
+
+
+@router.post(
+    "/stages/daily-report:run",
+    response_model=Envelope[RunTriggerResponse],
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def run_daily_report_stage(
+    payload: RunStageRequest, principal: OwnerOrServiceDep, session: DbDep
+) -> Envelope[RunTriggerResponse]:
+    """Generate the daily (or weekly/monthly via ``params.kinds``) summary report (M10)."""
+    trigger = RunTrigger.N8N if principal.scope == "service" else RunTrigger.UI
+    run = PipelineService(session).create_run(
+        "daily-report", trigger=trigger, correlation_id=payload.correlation_id
+    )
+    session.commit()
+    run_reporting_task.delay(str(run.id), payload.report_kinds, payload.correlation_id)
     return Envelope(data=RunTriggerResponse(run_id=run.id, kind=run.kind, status=run.status))
 
 

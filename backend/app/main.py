@@ -51,6 +51,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_error_handlers(app)
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+
+    from app.wiring import register_consumers
+
+    register_consumers()
     return app
 
 

@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  Activity,
+  Bell,
   Briefcase,
   Building2,
   FileText,
@@ -28,6 +30,8 @@ const NAV = [
   { href: "/outreach", label: "Outreach", icon: Mail },
   { href: "/queue", label: "Send queue", icon: Send },
   { href: "/conversations", label: "Conversations", icon: MessagesSquare },
+  { href: "/notifications", label: "Notifications", icon: Bell },
+  { href: "/activity", label: "Activity", icon: Activity },
   { href: "/resumes", label: "Resumes", icon: FileText },
   { href: "/providers", label: "Providers", icon: Plug },
 ];

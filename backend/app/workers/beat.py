@@ -22,4 +22,8 @@ BEAT_SCHEDULE: dict[str, dict[str, Any]] = {
         "task": "workers.refresh_gmail_token",
         "schedule": 1800.0,  # every 30 minutes
     },
+    "deliver-notifications": {
+        "task": "workers.deliver_notifications",
+        "schedule": 60.0,  # every minute (M9) - retries with exponential backoff
+    },
 }

@@ -488,26 +488,52 @@ Seeded on first migration with safe defaults. The `profile` singleton below hold
 | sending_timezone | text | IANA tz |
 | updated_at | timestamptz | |
 
-### `notifications`
+### `notifications`  — migration `0010_m9_m10_notifications` (M9, ADR-031)
+
+One row per (routed event, channel). Written `pending` inside the emitter's transaction; the Beat
+loop `deliver_notifications` (60 s) sends it and advances the status.
 
 | column | type | notes |
 |---|---|---|
 | id | uuid pk | |
-| event_type | text not null | 'internship_discovered','work_email_found','positive_reply','followup_due','interview_scheduled','queue_paused_by_reply','sending_auto_paused' |
+| event_type | text not null | one of the 14 `app/core/events.py` constants |
 | channel | text check in ('telegram','discord','email') not null | |
-| title / body | text | |
-| payload | jsonb | deep-link ids |
-| status | text check in ('pending','sent','failed') not null default 'pending' | |
+| title / body | text not null | rendered from the event |
+| url | text | deep link back into the app |
+| payload | jsonb not null default '{}' | includes `dedup` (6 h duplicate window) |
+| status | text check in ('pending','sent','retrying','failed','skipped') not null default 'pending' | `skipped` = channel unconfigured at delivery |
 | attempts | int not null default 0 | |
+| max_attempts | int not null default 5 | from `settings.notifications.max_attempts` |
+| next_attempt_at | timestamptz | exp. backoff `base·2^(n-1)`, cap 1 h |
+| last_error | text | |
 | sent_at | timestamptz | |
-| created_at | timestamptz | |
+| created_at / updated_at | timestamptz | `updated_at` trigger |
 
-**Index**: `index (status, created_at)`.
+**Indexes**: `(status, next_attempt_at)` (delivery scan), `(event_type, created_at)`.
 
-### `daily_reports` / `weekly_reports`
+### `activity_log`  — migration `0010` (M10, ADR-032)
 
-`{id, period_key (date | week-start) unique, stats jsonb, rendered_md text, created_at}`.
-Report generation is idempotent on `period_key`.
+The event bus's 2nd consumer — one row per domain event — powers the searchable operator timeline.
+
+| column | type | notes |
+|---|---|---|
+| id | uuid pk | |
+| type | text not null | event name |
+| title / summary | text not null | |
+| search | text not null default '' | lowercased `"title summary"` |
+| entity_type / entity_id | text | for deep links |
+| payload | jsonb not null default '{}' | |
+| occurred_at | timestamptz not null default now() | |
+
+**Indexes**: `(occurred_at DESC)`, `(type, occurred_at DESC)`, **GIN `(search gin_trgm_ops)`**
+(the `pg_trgm` extension is created by this migration) for `ILIKE '%q%'` timeline search.
+
+### `reports`  — migration `0010` (M10, ADR-032)
+
+`{id, kind check in ('daily','weekly','monthly'), period_key, stats jsonb, rendered_md text,
+created_at, updated_at}`, **unique `(kind, period_key)`**. `period_key` = `YYYY-MM-DD` (daily) |
+ISO week-start date (weekly) | `YYYY-MM` (monthly). `pipelines/reporting.generate_report` upserts,
+so re-running `daily-report:run` the same day mutates one row.
 
 ### `oauth_tokens`
 
@@ -584,6 +610,6 @@ validated against `GMAIL_SENDING_DOMAIN`. Single-user, so one row per provider (
 | `0007_m5_outreach` | `resumes`, `outreach_messages` (text + CHECK vocab; partial-unique "one active per target+type"; `updated_at` triggers); idempotent seed of `outreach.*` settings + merge of the outreach purposes into `ai.model_routing` / `ai.model_fallback` |
 | `0008_m6_email_queue` | `email_queue` (text + CHECK vocab; `unique(outreach_message_id)`; `(status, scheduled_for)` dispatcher index; `updated_at` trigger), `email_events` (append-only), `oauth_tokens.email_address`; idempotent seed of `sending.max_attempts` / `sending.retry_base_seconds` |
 | `0009_m7_m8_threads` | `threads` + `inbound_messages` (text + CHECK vocab; `(status, next_followup_at)` follow-up-sweep index; unprocessed-inbound partial index; `updated_at` trigger); idempotent seed of `sending.mode_overrides` / `sending.bounce_rate_*` (M7) + `followups.close_grace_days` / `replies.*` (M8) — no schema change for M7 |
+| `0010_m9_m10_notifications` | `notifications` (text + CHECK vocab; `(status, next_attempt_at)` delivery-scan index; `updated_at` trigger), `activity_log` (`(occurred_at DESC)`, `(type, occurred_at DESC)`, **GIN `(search gin_trgm_ops)`**), `reports` (unique `(kind, period_key)`; `updated_at` trigger); idempotent seed of `notifications.enabled` / `notifications.default_channels` / `notifications.max_attempts` / `notifications.retry_base_seconds` |
 
-Not yet created: `applications`, `notifications`, `daily_reports` / `weekly_reports` — added by
-their milestones.
+Not yet created: `applications` — added by its milestone.

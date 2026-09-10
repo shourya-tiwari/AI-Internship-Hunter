@@ -26,6 +26,12 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.events import (
+    OUTREACH_GENERATED,
+    SENDING_AUTO_PAUSED,
+    DomainEvent,
+    publish,
+)
 from app.core.http import PoliteClient
 from app.core.logging import get_logger
 from app.domains.ai.models import LlmCallStatus
@@ -631,6 +637,23 @@ async def run_outreach_gen(
                     budget_usd=status.budget_usd,
                     detail=str(exc),
                 )
+                publish(
+                    DomainEvent(
+                        name=SENDING_AUTO_PAUSED,
+                        title="Outreach generation paused — AI budget exceeded",
+                        summary=f"${status.spent_usd:.2f} spent of ${status.budget_usd:.2f} "
+                        f"({status.month})",
+                        entity_type=None,
+                        payload={
+                            "reason": "ai_budget_exceeded",
+                            "month": status.month,
+                            "spent_usd": status.spent_usd,
+                            "budget_usd": status.budget_usd,
+                            "dedup": f"ai_budget_exceeded:{status.month}",
+                        },
+                    ),
+                    session,
+                )
                 break
 
             with tracker.stage(f"company:{target.company.slug}") as outcome:
@@ -651,6 +674,24 @@ async def run_outreach_gen(
                 if result.created and target.company.status == CompanyStatus.READY:
                     target.company.status = CompanyStatus.IN_OUTREACH
                     session.flush()
+                if result.created:
+                    publish(
+                        DomainEvent(
+                            name=OUTREACH_GENERATED,
+                            title=f"Outreach drafted for {target.company.name}",
+                            summary=f"{result.created} message(s), "
+                            f"{result.needs_review} need review",
+                            entity_type="company",
+                            entity_id=str(target.company.id),
+                            payload={
+                                "company": target.company.name,
+                                "messages": result.created,
+                                "needs_review": result.needs_review,
+                                "dedup": f"outreach_gen:{run.id}:{target.company.id}",
+                            },
+                        ),
+                        session,
+                    )
                 outcome.stats.update(
                     {"messages": result.created, "needs_review": result.needs_review}
                 )

@@ -862,6 +862,78 @@ Structured-output enforcement uses `response_format: json_object` + one bounded 
 
 ---
 
+## ADR-031 — Synchronous in-process event bus; notifications delivered out-of-band by Beat
+
+**Status:** Accepted (M9)
+
+**Context.** M9 needs "the user is notified of the events that matter". ADR-022 deferred the event
+bus "until its first consumer" — M9's `notifications` domain is that consumer, and M10's
+`activity_log` is the second. Emitters (pipeline stages, `domains/email`, `domains/threads`) already
+own a `Session` inside a transaction; a notification must not be lost if the process dies, and a slow
+Telegram webhook must never block or roll back the business write.
+
+**Decision.**
+- `app/core/events.py`: a tiny `EventBus` (`subscribe(name|"*", handler)`, `publish(event, session)`).
+  `core` stays a leaf — it imports only stdlib + sqlalchemy. 14 event constants +
+  `HIGH_SIGNAL_EVENTS`.
+- Handlers run **synchronously in the emitter's transaction** and must not raise (the bus catches +
+  logs). So an `activity_log` row and a `notifications` row commit atomically with the change that
+  produced them, or not at all.
+- Consumers are registered once in `app/wiring.py`, called by both the FastAPI factory and the
+  Celery app, so events from a request or a task are both handled.
+- **Delivery is a separate Beat loop** (`deliver_notifications`, 60 s) — mirrors the M6 dispatcher
+  (ADR-019/028). `record` only writes `pending` rows; the loop calls the channel adapter, moving
+  each row `sent` / `retrying` (exp. backoff, cap 1 h) / `failed` (at `max_attempts`) / `skipped`
+  (channel unconfigured). Survives n8n downtime; retries survive a restart.
+- Routing: `settings["notifications.routes"]` is a per-event → `[channel]` matrix; an event with no
+  explicit route falls back to `notifications.default_channels` **iff** it is a `HIGH_SIGNAL_EVENTS`
+  member. A 6 h `payload["dedup"]` window collapses duplicates.
+- `integrations/notify/{telegram,discord,email_channel}` wrap raw `httpx` (no SDKs, matching
+  ADR-025); the email channel receives a `GmailSendCtx` from the caller so `integrations/notify`
+  never imports `domains/email`. Typed errors (`NotifyTransient`/`Permanent`/`Config`) drive
+  retry-vs-fail.
+
+**Alternatives.** Celery-task-per-event (rejected: overkill, ordering + transaction headaches);
+DB `LISTEN/NOTIFY` (rejected: another moving part for a single-user app); deliver inline in the
+request (rejected: a webhook timeout would fail the pipeline write).
+
+**Consequences.** New env: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DISCORD_WEBHOOK_URL`,
+`NOTIFY_EMAIL_TO`. `interview_scheduled` has no automatic emitter — it fires when the operator sets a
+thread's sentiment to `interested` (documented limitation; reply-parsing is a stretch, see Q7).
+
+---
+
+## ADR-032 — `activity_log` as the event bus's 2nd consumer; `reports` idempotent on period key
+
+**Status:** Accepted (M10)
+
+**Context.** M10 needs a searchable activity timeline, a dashboard whose numbers reconcile with the
+raw tables, daily/weekly/monthly summaries, and CSV export — without a heavy denormalised store.
+
+**Decision.**
+- `activity_log`: one row per domain event (`record_activity`, subscribed to `"*"`). A lowercased
+  `search` = `"title summary"` column with a **pg_trgm GIN index** backs `GET /analytics/timeline`
+  (ILIKE, base64 `[occurred_at, id]` cursor). This avoids a UNION across a dozen domain tables.
+- `AnalyticsService` is **read-only** — every dashboard number is a `COUNT`/`date_trunc` over the
+  live domain tables, so the dashboard and the tables can never drift. `/dashboard/summary`,
+  `/analytics/{funnel,activity,discovery,research,queue,gmail,events}`.
+- `reports` (unique `(kind, period_key)`): `pipelines/reporting.generate_report` upserts, so
+  re-running `daily-report:run` the same day mutates one row. Markdown rendered from the period's
+  `activity_log` counts + a dashboard snapshot. New stage `daily-report` + Celery task +
+  `30-daily-report.json` cron.
+- The M3 `/analytics/ai-spend` and M8 `/analytics/outreach` endpoints stay where they are
+  (`api/v1/analytics.py`); the new dashboard router is additive.
+- CSV export streams via `csv.writer` + a re-used `StringIO` (constant memory); 8 datasets.
+
+**Alternatives.** A materialised metrics table refreshed on a timer (rejected: reconciliation bugs,
+staleness); a search service / tsvector FTS (rejected: pg_trgm ILIKE is enough for one operator's
+timeline and needs no query parsing).
+
+**Consequences.** `activity_log` grows unbounded — M11 adds a retention purge. `date_trunc` series
+are computed on each request; fine at single-user scale.
+
+---
+
 ## Open questions (to resolve before the dependent milestone)
 
 | # | Question | Blocks | Leaning |
@@ -872,7 +944,7 @@ Structured-output enforcement uses `response_format: json_object` + one bounded 
 | Q4 | ~~Paid enrichment (Hunter/Apollo)~~ **Resolved (M4):** ship `pattern` + MX/SMTP verification and a **fully functional Hunter.io** provider (disabled unless an API key is configured); Apollo stays a stub behind `EmailEnrichmentProvider`. Multiple providers → rank by confidence, keep all candidates with provenance. Pipeline stays provider-agnostic (ADR-026). | M4 | ✅ done |
 | Q5 | ~~Personalization-score threshold + rubric weights~~ **Resolved (M5):** threshold 70/100 with **one** automatic regeneration (failed checks fed back into the prompt, keep the higher score, flag `needs_review` if still low). Store both generations + scores + failure reasons for prompt eval. See ADR-027. | M5 | ✅ done |
 | Q6 | ~~News/context lookup for research~~ **Resolved (M3):** site fetch + tracked job descriptions + discovery `raw_payload` + optional Google News RSS (`ai.news_lookup_enabled`, no API key). Add a paid search API only if grounding proves weak. | M3 | ✅ done |
-| Q7 | Interview stages (`screening/technical/hr/offer`) — entered manually by the operator, or parsed from replies? | M8/M10 | Manual via the pipeline board for v1; reply-parsing is a stretch. |
+| Q7 | ~~Interview stages — entered manually, or parsed from replies?~~ **Resolved (M10):** manual — the operator sets a thread's sentiment to `interested`, which emits `interview_scheduled`. Reply-parsing stays a stretch (ADR-031/032). | M8/M10 | ✅ done |
 
 ---
 

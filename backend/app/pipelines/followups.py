@@ -19,7 +19,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.events import FOLLOWUP_DUE, DomainEvent, publish
 from app.core.logging import get_logger
+from app.domains.companies.models import Company
 from app.domains.email.enums import EventType, QueueStatus
 from app.domains.email.models import EmailQueue
 from app.domains.email.service import EmailQueueService
@@ -94,6 +96,22 @@ async def run_followups(session: Session, run: PipelineRun) -> dict[str, object]
                 session.flush()
                 totals["followups_queued"] += 1
                 outcome.stats.update({"followup_number": n})
+                company = session.get(Company, thread.company_id)
+                publish(
+                    DomainEvent(
+                        name=FOLLOWUP_DUE,
+                        title=f"Follow-up #{n} queued for {company.name if company else 'company'}",
+                        summary=(thread.subject or "")[:200],
+                        entity_type="thread",
+                        entity_id=str(thread.id),
+                        payload={
+                            "company": company.name if company else None,
+                            "followup_number": n,
+                            "dedup": f"followup_due:{thread.id}:{n}",
+                        },
+                    ),
+                    session,
+                )
 
     # 3. close exhausted threads
     for thread in repo.closeable(before=now - timedelta(days=grace)):
