@@ -65,6 +65,19 @@ class RescheduleRequest(BaseModel):
     priority: int | None = Field(default=None, ge=0, le=1000)
 
 
+class BulkEnqueueRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company_ids: list[uuid.UUID] | None = None
+    dry_run: bool = False
+
+
+class ReorderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ordered_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
 class CancelRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

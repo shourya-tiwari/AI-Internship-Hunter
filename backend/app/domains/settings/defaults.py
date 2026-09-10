@@ -28,6 +28,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # -- Email queue dispatcher (M6, ADR-028) ------------------------------
     "sending.max_attempts": 5,
     "sending.retry_base_seconds": 300,
+    # -- Bulk Automation mode (M7, ADR-029) -------------------------------
+    # {"company:<uuid>": "manual"|"bulk", "priority:dream": "bulk", ...}
+    "sending.mode_overrides": {},
+    # rolling window + minimum sample for the bounce-rate auto-pause guard
+    "sending.bounce_rate_window_hours": 24,
+    "sending.bounce_rate_min_sample": 10,
     # -- Outreach generation (M5, ADR-027) ----------------------------------
     "outreach.enabled_types": ["cold_email", "linkedin_request", "follow_up_1", "follow_up_2"],
     "outreach.batch_limit": 15,
@@ -38,6 +44,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "followups.max": 2,
     "followups.gap_days_1": 3,
     "followups.gap_days_2": 5,
+    # a thread with no reply after max follow-ups closes this many days after the last send (M8)
+    "followups.close_grace_days": 2,
+    # -- Reply detection (M8, ADR-030) -----------------------------------
+    # inbox poll query used as the fallback when no gmail history_id is stored yet
+    "replies.poll_query": "in:inbox newer_than:2d",
+    "replies.classifier_llm_enabled": False,
     # -- Discovery providers (ADR-008 / ADR-011) -----------------------------
     "providers.enabled": ["greenhouse", "lever", "ashby", "yc"],
     "providers.config": {},
@@ -102,6 +114,7 @@ KNOWN_PREFIXES: tuple[str, ...] = (
     "followups.",
     "providers.",
     "contacts.",
+    "replies.",
     "ai.",
     "scoring.",
     "notifications.",

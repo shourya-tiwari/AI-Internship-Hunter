@@ -22,9 +22,18 @@ from app.core.pagination import PageParams
 from app.core.responses import PageMeta
 from app.domains.companies.models import Company
 from app.domains.contacts.models import Contact
-from app.domains.email.enums import NON_TERMINAL, EventType, QueueStatus, SendMode
+from app.domains.email.enums import (
+    COOLDOWN_COMPANY,
+    COOLDOWN_QUEUE_PAUSED,
+    COOLDOWN_REPLY_PAUSE,
+    COOLDOWN_SERIALIZE,
+    NON_TERMINAL,
+    EventType,
+    QueueStatus,
+    SendMode,
+)
 from app.domains.email.models import EmailQueue
-from app.domains.email.policy import SendingSnapshot, within_window
+from app.domains.email.policy import SendingSnapshot, resolve_mode, within_window
 from app.domains.email.repository import (
     EmailQueueRepository,
     QueueFilters,
@@ -100,14 +109,28 @@ class EmailQueueService:
             )
         return detail
 
-    def list(
+    def list_rows(
         self, filters: QueueFilters, params: PageParams
     ) -> tuple[list[EmailQueueRead], PageMeta]:
         rows, meta = self._repo.list_page(filters, params)
         return [EmailQueueRead.model_validate(r, from_attributes=True) for r in rows], meta
 
-    # -- enqueue (called from /outreach/{id}/approve) ----------------------
-    def enqueue(self, message: OutreachMessage, *, mode: SendMode = SendMode.MANUAL) -> EmailQueue:
+    # -- enqueue (called from /outreach/{id}/approve, followups, bulk) -----
+    def resolve_mode(self, company: Company | None) -> SendMode:
+        raw = resolve_mode(
+            self._settings.get_effective_map(),
+            company_id=str(company.id) if company else None,
+            priority=(company.priority.value if company and company.priority else None),
+        )
+        return SendMode.BULK if raw == "bulk" else SendMode.MANUAL
+
+    def enqueue(
+        self,
+        message: OutreachMessage,
+        *,
+        mode: SendMode | None = None,
+        scheduled_for: datetime | None = None,
+    ) -> EmailQueue:
         if message.type == "linkedin_request":
             raise ConflictError("LinkedIn requests are not sent through the email queue")
         contact = self._require_contact(message)
@@ -125,36 +148,28 @@ class EmailQueueService:
             )
 
         company = self._session.get(Company, message.company_id)
+        resolved = mode or self.resolve_mode(company)
         now = datetime.now(UTC)
-        cooling = bool(
-            company
-            and (
-                company.queue_paused
-                or (company.cooldown_until and _aware(company.cooldown_until) > now)
-            )
-        )
+        cooldown_reason = self._cooldown_reason(company, message.id, now)
 
         row = existing or EmailQueue(outreach_message_id=message.id)
         row.company_id = message.company_id
         row.contact_id = contact.id
         row.to_email = to_email
-        row.mode = mode.value
+        row.mode = resolved.value
         row.attempts = 0
         row.last_error = None
         row.force_send = False
+        row.priority = _priority_for(company)
         row.max_attempts = int(self._settings.get_value("sending.max_attempts") or 5)
-        if cooling:
+        if cooldown_reason is not None:
             row.status = QueueStatus.WAITING_COOLDOWN.value
-            row.cooldown_reason = (
-                "queue_paused" if company and company.queue_paused else "company_cooldown"
-            )
-            row.scheduled_for = (
-                _aware(company.cooldown_until) if company and company.cooldown_until else now
-            )
+            row.cooldown_reason = cooldown_reason
+            row.scheduled_for = self._cooldown_until_for(company, now)
         else:
             row.status = QueueStatus.SCHEDULED.value
             row.cooldown_reason = None
-            row.scheduled_for = now
+            row.scheduled_for = _aware(scheduled_for) if scheduled_for else now
         if existing is None:
             self._repo.add(row)
         else:
@@ -163,12 +178,30 @@ class EmailQueueService:
         self._event(
             row,
             EventType.QUEUED,
-            {"mode": mode.value, "to_email": to_email, "cooling": cooling},
+            {"mode": resolved.value, "to_email": to_email, "deferred": cooldown_reason},
         )
-        if not cooling:
+        if cooldown_reason is None:
             self._event(row, EventType.SCHEDULED, {"scheduled_for": row.scheduled_for.isoformat()})
-        logger.info("email_enqueued", queue_id=str(row.id), status=row.status)
+        logger.info("email_enqueued", queue_id=str(row.id), status=row.status, mode=resolved.value)
         return row
+
+    def _cooldown_reason(
+        self, company: Company | None, message_id: uuid.UUID, now: datetime
+    ) -> str | None:
+        if company is None:
+            return None
+        if company.queue_paused:
+            return COOLDOWN_QUEUE_PAUSED
+        if company.cooldown_until and _aware(company.cooldown_until) > now:
+            return COOLDOWN_COMPANY
+        if self._repo.has_live_row(company.id, exclude_message_id=message_id):
+            return COOLDOWN_SERIALIZE
+        return None
+
+    def _cooldown_until_for(self, company: Company | None, now: datetime) -> datetime:
+        if company and company.cooldown_until and _aware(company.cooldown_until) > now:
+            return _aware(company.cooldown_until)
+        return now  # serialize / queue-paused: promote as soon as the blocker clears
 
     # -- operator transitions ---------------------------------------------
     def approve(self, queue_id: uuid.UUID) -> EmailQueue:
@@ -239,6 +272,16 @@ class EmailQueueService:
             },
         )
         return row
+
+    def reorder(self, ordered_ids: list[uuid.UUID]) -> list[EmailQueue]:
+        """Assign ascending priorities (10, 20, …) in the given order."""
+        rows = []
+        for i, qid in enumerate(ordered_ids, start=1):
+            row = self.get(qid)
+            row.priority = i * 10
+            rows.append(row)
+        self._session.flush()
+        return rows
 
     def retry(self, queue_id: uuid.UUID) -> EmailQueue:
         row = self.get(queue_id)
@@ -352,17 +395,166 @@ class EmailQueueService:
         logger.warning("email_cancelled_suppressed", queue_id=str(row.id), to=row.to_email)
 
     def promote_cooldown_rows(self, *, now: datetime | None = None) -> int:
+        """Promote at most one ``waiting_cooldown`` row per company back to ``scheduled``.
+
+        Preserves the "one active outreach per company" invariant (ADR-009/029): a
+        company that already has a ``scheduled``/``sending`` row is skipped, so
+        siblings drain one per cooldown window.
+        """
         now = now or datetime.now(UTC)
         promoted = 0
-        for row in self._repo.company_ids_needing_promotion(now=now):
+        seen: set[uuid.UUID] = set()
+        for row in self._repo.promotable_cooldown_rows(now=now):
+            if row.company_id in seen or self._repo.company_has_active_send(row.company_id):
+                continue
+            seen.add(row.company_id)
             row.status = QueueStatus.SCHEDULED.value
             row.cooldown_reason = None
             row.scheduled_for = now
+            self._session.flush()
             self._event(row, EventType.SCHEDULED, {"promoted_from": "waiting_cooldown"})
             promoted += 1
-        if promoted:
-            self._session.flush()
         return promoted
+
+    # -- bulk automation (M7) --------------------------------------------------
+    def sendable_messages(
+        self, *, company_ids: list[uuid.UUID] | None = None, limit: int = 200
+    ) -> list[OutreachMessage]:
+        """`approved` email outreach messages that have no live queue row yet."""
+        stmt = (
+            select(OutreachMessage)
+            .where(
+                OutreachMessage.status == MessageStatus.APPROVED.value,
+                OutreachMessage.channel == "email",
+                OutreachMessage.contact_id.is_not(None),
+            )
+            .order_by(OutreachMessage.created_at)
+            .limit(limit)
+        )
+        if company_ids:
+            stmt = stmt.where(OutreachMessage.company_id.in_(company_ids))
+        out: list[OutreachMessage] = []
+        for msg in self._session.scalars(stmt).all():
+            existing = self._repo.by_message(msg.id)
+            if existing is None or existing.status == QueueStatus.CANCELLED.value:
+                out.append(msg)
+        return out
+
+    def bulk_enqueue(
+        self,
+        *,
+        company_ids: list[uuid.UUID] | None = None,
+        dry_run: bool = False,
+        seed: int | None = None,
+    ) -> dict[str, object]:
+        from app.domains.email.policy import plan_slots
+        from app.domains.email.repository import day_start_in_tz
+
+        messages = self.sendable_messages(company_ids=company_ids)
+        s = self._settings.get_effective_map()
+        snap = SendingSnapshot.from_settings(s, profile_tz=_profile_tz(self._session))
+        now = datetime.now(UTC)
+        sent_today = self._repo.sent_today(tz_now_start=day_start_in_tz(now, snap.tz))
+        first = self._repo.first_send_at()
+
+        slots = plan_slots(
+            len(messages),
+            snap=snap,
+            now=now,
+            first_send_at=first,
+            sent_today=sent_today,
+            seed=seed,
+        )
+        preview: list[dict[str, object]] = []
+        scheduled = deferred = 0
+        for msg, slot in zip(messages, slots, strict=False):
+            company = self._session.get(Company, msg.company_id)
+            reason = self._cooldown_reason(company, msg.id, now)
+            when = slot if reason is None else self._cooldown_until_for(company, now)
+            preview.append(
+                {
+                    "outreach_message_id": str(msg.id),
+                    "company_id": str(msg.company_id),
+                    "scheduled_for": when.isoformat(),
+                    "status": "waiting_cooldown" if reason else "scheduled",
+                    "cooldown_reason": reason,
+                }
+            )
+            if reason is None:
+                scheduled += 1
+            else:
+                deferred += 1
+            if not dry_run:
+                # enqueue serializes same-company siblings automatically via has_live_row
+                self.enqueue(msg, mode=SendMode.BULK, scheduled_for=slot)
+        return {
+            "selected": len(messages),
+            "scheduled": scheduled,
+            "deferred": deferred,
+            "dry_run": dry_run,
+            "preview": preview,
+        }
+
+    # -- reply-aware transitions (M8) ---------------------------------------
+    def mark_replied(self, row: EmailQueue) -> None:
+        if row.status not in (QueueStatus.SENT.value, QueueStatus.FOLLOWUP_DUE.value):
+            return
+        row.status = QueueStatus.REPLIED.value
+        self._session.flush()
+        self._event(row, EventType.REPLIED, {})
+
+    def mark_closed(self, row: EmailQueue, reason: str) -> None:
+        if row.status in (
+            QueueStatus.CANCELLED.value,
+            QueueStatus.CLOSED.value,
+            QueueStatus.REPLIED.value,
+        ):
+            return
+        row.status = QueueStatus.CLOSED.value
+        self._session.flush()
+        self._event(row, EventType.CLOSED, {"reason": reason})
+
+    def pause_company_for_reply(self, company_id: uuid.UUID) -> int:
+        paused = 0
+        for row in self._repo.non_terminal_rows_for_company(company_id):
+            if row.status in (QueueStatus.SENT.value,):
+                continue
+            row.status = QueueStatus.WAITING_COOLDOWN.value
+            row.cooldown_reason = COOLDOWN_REPLY_PAUSE
+            paused += 1
+            self._event(row, EventType.QUEUE_PAUSED_BY_REPLY, {})
+        if paused:
+            self._session.flush()
+        return paused
+
+    def resume_company(self, company_id: uuid.UUID) -> int:
+        now = datetime.now(UTC)
+        resumed = 0
+        for row in self._repo.non_terminal_rows_for_company(company_id):
+            if (
+                row.status == QueueStatus.WAITING_COOLDOWN.value
+                and row.cooldown_reason == COOLDOWN_REPLY_PAUSE
+            ):
+                row.status = QueueStatus.SCHEDULED.value
+                row.cooldown_reason = None
+                row.scheduled_for = now
+                resumed += 1
+                self._event(row, EventType.RESUMED, {})
+        if resumed:
+            self._session.flush()
+        return resumed
+
+    def cancel_company_queue(self, company_id: uuid.UUID) -> int:
+        cancelled = 0
+        for row in self._repo.non_terminal_rows_for_company(company_id):
+            if QueueStatus(row.status) in NON_TERMINAL:
+                row.status = QueueStatus.CANCELLED.value
+                self._event(row, EventType.CANCELLED, {"reason": "company queue cancelled"})
+                self._sync_message_status(row, MessageStatus.REJECTED, "company queue cancelled")
+                cancelled += 1
+        if cancelled:
+            self._session.flush()
+        return cancelled
 
     # -- status summary --------------------------------------------------------
     def status_summary(self, *, gmail_connected: bool) -> QueueStatusSummary:
@@ -394,6 +586,12 @@ class EmailQueueService:
     def set_global_pause(self, paused: bool) -> None:
         self._settings.apply({"sending.global_paused": paused})
         logger.warning("sending_global_pause_toggled", paused=paused)
+
+    def log_event(
+        self, queue_id: uuid.UUID, event_type: EventType, payload: dict[str, object]
+    ) -> None:
+        """Append an audit event without a state change (used by follow-up scheduling)."""
+        self._repo.add_event(queue_id, event_type, payload)
 
     # -- helpers --------------------------------------------------------------
     def _event(self, row: EmailQueue, event_type: EventType, payload: dict[str, object]) -> None:
@@ -435,6 +633,15 @@ class EmailQueueService:
             msg.status = MessageStatus.REJECTED.value
             msg.reject_reason = reason or "queue cancelled"
         self._session.flush()
+
+
+_PRIORITY_RANK = {"dream": 10, "high": 30, "normal": 50, "low": 70}
+
+
+def _priority_for(company: Company | None) -> int:
+    if company is None or company.priority is None:
+        return 50
+    return _PRIORITY_RANK.get(company.priority.value, 50)
 
 
 def _aware(dt: datetime) -> datetime:

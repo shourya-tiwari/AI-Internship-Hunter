@@ -8,6 +8,7 @@ logic is unit-tested in isolation (ADR-013 guardrails).
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
@@ -32,6 +33,8 @@ class SendingSnapshot:
     tz: ZoneInfo
     global_paused: bool
     warmup: dict[str, Any]
+    min_gap_seconds: int = 900
+    max_gap_seconds: int = 7200
 
     @classmethod
     def from_settings(cls, s: dict[str, Any], *, profile_tz: str | None = None) -> SendingSnapshot:
@@ -41,6 +44,8 @@ class SendingSnapshot:
             tz = ZoneInfo(tz_name)
         except (ZoneInfoNotFoundError, ValueError):
             tz = ZoneInfo(_DEFAULT_TZ)
+        lo = int(s.get("sending.min_gap_seconds", 900) or 0)
+        hi = int(s.get("sending.max_gap_seconds", 7200) or 0)
         return cls(
             daily_cap=int(s.get("sending.daily_cap", 20) or 0),
             hourly_cap=int(s.get("sending.hourly_cap", 5) or 0),
@@ -49,6 +54,8 @@ class SendingSnapshot:
             tz=tz,
             global_paused=bool(s.get("sending.global_paused", False)),
             warmup=dict(s.get("sending.warmup", {}) or {}),
+            min_gap_seconds=lo,
+            max_gap_seconds=max(hi, lo + 1),
         )
 
 
@@ -128,3 +135,71 @@ def evaluate(
         return SendDecision(False, "window", _next_window_open(snap, now))
 
     return SendDecision(True, "ok")
+
+
+# --------------------------------------------------------------------------- #
+# Bulk scheduling (M7) - spread N sends across upcoming windows                #
+# --------------------------------------------------------------------------- #
+
+
+def resolve_mode(
+    settings_map: dict[str, Any], *, company_id: str | None, priority: str | None
+) -> str:
+    """Per-company / per-priority override wins over ``sending.default_mode``."""
+    overrides = settings_map.get("sending.mode_overrides", {}) or {}
+    if company_id and (m := overrides.get(f"company:{company_id}")):
+        return str(m)
+    if priority and (m := overrides.get(f"priority:{priority}")):
+        return str(m)
+    return str(settings_map.get("sending.default_mode", "manual"))
+
+
+def _window_span(snap: SendingSnapshot, day_local: datetime) -> tuple[datetime, datetime]:
+    open_ = day_local.replace(
+        hour=snap.window_start.hour, minute=snap.window_start.minute, second=0, microsecond=0
+    )
+    close = day_local.replace(
+        hour=snap.window_end.hour, minute=snap.window_end.minute, second=0, microsecond=0
+    )
+    if close <= open_:  # window spans midnight - clamp to end of day for scheduling
+        close = day_local.replace(hour=23, minute=59, second=0, microsecond=0)
+    return open_, close
+
+
+def plan_slots(
+    count: int,
+    *,
+    snap: SendingSnapshot,
+    now: datetime,
+    first_send_at: datetime | None = None,
+    sent_today: int = 0,
+    seed: int | None = None,
+) -> list[datetime]:
+    """Return ``count`` UTC send times spread across upcoming windows.
+
+    Random gap ``[min_gap, max_gap]`` between consecutive sends; rolls to the next
+    window when one closes; never more than the warmup-effective daily cap per
+    local calendar day. Deterministic for a given ``seed``.
+    """
+    rng = random.Random(seed)  # noqa: S311 - scheduling jitter, not security
+    slots: list[datetime] = []
+    cursor_local = now.astimezone(snap.tz)
+    day = cursor_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    placed_today = sent_today
+    guard = 0
+    while len(slots) < count and guard < count * 8 + 64:
+        guard += 1
+        open_, close = _window_span(snap, day)
+        cap = effective_daily_cap(snap, first_send_at=first_send_at, now=day.astimezone(UTC))
+        if cursor_local < open_:
+            cursor_local = open_
+        if cursor_local >= close or (cap and placed_today >= cap):
+            day = day + timedelta(days=1)
+            cursor_local = day
+            placed_today = 0
+            continue
+        slots.append(cursor_local.astimezone(UTC))
+        placed_today += 1
+        gap = rng.randint(snap.min_gap_seconds, snap.max_gap_seconds)
+        cursor_local = cursor_local + timedelta(seconds=gap)
+    return slots
