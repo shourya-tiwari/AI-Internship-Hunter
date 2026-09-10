@@ -8,6 +8,59 @@ no public release cadence yet; each milestone lands on `main` behind a PR.
 
 ## [Unreleased]
 
+### M6 — Email queue + Gmail sending (Manual Approval mode)
+
+**Added**
+- **`integrations/gmail`** (ADR-028) — `GmailClient` port + `GoogleGmailClient` over `httpx`
+  (OAuth2 token exchange/refresh, `messages.send` with a base64url RFC-822 MIME + resume
+  attachment, `userinfo` for the account address); no Google SDK. `FakeGmailClient` for CI.
+- **`core/crypto`** — Fernet encrypt/decrypt for secrets at rest (`TOKEN_ENCRYPTION_KEY`);
+  `oauth_tokens` rows are ciphertext.
+- **`domains/email`** — the full delivery subsystem:
+  - `OAuthTokenService` — consent URL, `handle_callback` (exchange + encrypt + store,
+    sending-domain check), `get_valid_access_token` (refresh when < 10 min to expiry),
+    connect/disconnect/status.
+  - `SendingPolicy` — a **pure** decision function: global pause, daily/hourly caps, warmup
+    ramp, sending window in the profile timezone → send / defer(reason, retry_at).
+  - `EmailQueueService` — the `email_queue` state machine (ADR-019): `enqueue`, `approve`,
+    `send_now`, `cancel` (+ syncs the outreach message), `reschedule`, `retry`, and the
+    dispatcher-only transitions `mark_sending / mark_sent / mark_failed / defer_to_cooldown /
+    cancel_suppressed / promote_cooldown_rows`. Every transition writes an `email_events` row.
+  - `dispatcher.run_dispatch` — the Beat send loop: global pause → caps/window → promote
+    cleared cooldowns → per row under `SELECT … FOR UPDATE SKIP LOCKED`: re-check guards →
+    suppression re-check → `scheduled→sending` (**committed before the Gmail call**) → send →
+    `sent` (+ bump `companies.cooldown_until`) | transient-fail → backoff retry | exhausted →
+    `failed`.
+- **Beat schedule** — `drain_email_queue` every 2 min, `refresh_gmail_token` every 30 min
+  (ADR-007: Beat owns the safety-critical loop).
+- Migration `0008_m6_email_queue`: `email_queue`, `email_events`, `oauth_tokens.email_address`
+  (reversible; no drift); idempotently seeds `sending.max_attempts` + `sending.retry_base_seconds`.
+- API: `GET /email-queue` (+ `/{id}` with the full `events[]` audit trail + message snapshot),
+  `GET /email-queue/status` (`global_paused`, sent-today/hour vs caps, warmup-effective cap,
+  window state, `next_send_at`, `gmail_connected`, counts by status), `POST /email-queue:pause`
+  | `:resume` (global emergency stop), `POST /email-queue/{id}/approve` | `/send-now` | `/cancel`
+  | `/retry`, `PATCH /email-queue/{id}` (reschedule / reprioritise); `GET /gmail/status`,
+  `GET /gmail/oauth-url`, `POST /gmail/connect` | `/disconnect`.
+- **`POST /outreach/{id}/approve` now enqueues** — marks the message `approved` **and** creates
+  the `email_queue` row (`scheduled`, or `waiting_cooldown` if the company is cooling down);
+  LinkedIn requests are approved but not enqueued. `POST /outreach/{id}/reject` cancels the queue
+  row if one exists.
+- n8n `20-sending-monitor.json` — 30-min cron → `GET /email-queue/status` → alert if
+  `global_paused` or any `failed` rows (Beat does the sending; n8n only watches).
+- Frontend: **Send queue** page (`/queue`) — sending-status panel (caps / window / next send /
+  emergency stop), Gmail connect card, tabbed queue (Active / Failed / Sent / Cancelled / All)
+  with per-row audit timeline, send-now / retry / cancel; plus the `/settings/gmail/callback`
+  OAuth landing page.
+- New env config: `TOKEN_ENCRYPTION_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+  `GOOGLE_OAUTH_REDIRECT_URI`, `GMAIL_SENDING_DOMAIN`.
+
+**Notes**
+- Manual Approval is the only send mode here; bulk spread, warmup enforcement beyond the cap
+  ramp, bounce auto-pause, and reply-aware queue pausing are M7/M8.
+- `send-now` bypasses window / caps / cooldown but **not** the global pause or suppression.
+- `email_queue.status` / `email_events.type` are `text` + CHECK (the vocab still gains
+  reply/follow-up states in M7/M8).
+
 ### M5 — Personalized outreach + resume matching + scoring
 
 **Added**

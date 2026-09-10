@@ -386,6 +386,63 @@ drafts, not a tracked lifecycle.
 
 ---
 
+## ADR-028 — Gmail sending: REST + Fernet-encrypted tokens; a Beat-owned dispatcher; manual approval enqueues
+
+**Status:** Accepted (M6 — Q2 resolved: dedicated Google Workspace sending domain)
+
+**Context.** M6 turns an approved outreach draft into a real email sent through Gmail, on a safe
+schedule, fully audited, without risking account suspension. It must not implement replies,
+follow-up automation, inbox sync, or bulk auto-send (M7/M8).
+
+**Decision.**
+- **Transport:** Gmail + OAuth2 over raw REST via `httpx` (`integrations/gmail`), no Google SDK —
+  same rationale as ADR-025 (small surface, offline-fakeable, no transitive dep weight). Scopes:
+  `gmail.send` + `gmail.readonly` now; watch/modify scopes are added in M8.
+- **Q2 resolved:** outreach is sent from a **dedicated Google Workspace domain**
+  (`GMAIL_SENDING_DOMAIN`), never a personal inbox — SPF/DKIM/DMARC and suspension blast-radius.
+  The connected account and `profile.from_email` are validated against it at connect + enqueue.
+- **Token storage:** `oauth_tokens` rows are **Fernet-encrypted at the application layer**
+  (`core/crypto`, `TOKEN_ENCRYPTION_KEY`) — a DB dump never yields a usable token. A single Beat
+  task refreshes the access token ahead of expiry so a send never stalls on auth.
+- **State machine in code (ADR-019):** `email_queue` transitions live only in
+  `domains/email/service.py`; every transition appends an `email_events` row. M6 uses
+  `scheduled → sending → sent | failed`, plus `waiting_cooldown` (caps/window/company cooldown)
+  and `cancelled`. `waiting_approval` + reply/follow-up states are in the enum but M6 doesn't
+  drive them.
+- **Dispatcher = Celery Beat, not n8n (ADR-007):** `drain_email_queue` every 2 min. Order:
+  global pause → caps + window (`SendingPolicy`, a pure function) → promote cleared cooldowns →
+  per row under `SELECT … FOR UPDATE SKIP LOCKED`: re-check guards → suppression re-check →
+  `scheduled→sending` **committed before the network call** → Gmail send → `sent` (+ bump
+  `companies.cooldown_until`) | transient-fail → `scheduled` with exponential backoff | exhausted
+  → `failed`. n8n only *monitors* (`20-sending-monitor` alerts on `global_paused` / failures).
+- **Manual Approval is the whole workflow:** `POST /outreach/{id}/approve` now **enqueues** —
+  marks the message `approved` and creates the `email_queue` row directly in `scheduled` (or
+  `waiting_cooldown`). Approval *is* the go-ahead; there is no separate queue-level approval step
+  in manual mode. `POST /outreach/{id}/reject` cancels the queue row if one exists.
+- **`send-now`** sets `force_send` + `scheduled_for = now`; the dispatcher then skips
+  window/cap/cooldown for that row but still honours global pause **and** suppression.
+- **Idempotency:** `email_queue.outreach_message_id` is `unique`; the row lock + the immediate
+  `sending` commit make a redelivered Celery task a no-op; `enqueue` is a no-op on a live row.
+
+**Rationale.** Beat (not n8n) owning the loop is ADR-007 — sending must survive n8n downtime.
+Committing `sending` before the HTTP call trades a rare "stuck in sending after a crash" (visible,
+recoverable) for never double-sending. A pure `SendingPolicy` keeps the caps/window/warmup rules
+unit-testable without a DB.
+
+**Alternatives considered.** A transactional ESP (Resend/Postmark) for deliverability — rejected
+for v1 (Q3): Gmail gives threading + reply capture for free. DB-trigger state machine — rejected
+(ADR-019). Synchronous send inside the approve request — rejected: no schedule/caps, poor failure
+handling, blocks the API. A two-step approve (message → queue) — rejected as redundant for one
+user; the enum keeps `waiting_approval` for bulk mode (M7).
+
+**Consequences.** New tables `email_queue` + `email_events` and `oauth_tokens.email_address`
+(migration `0008`). New env: `TOKEN_ENCRYPTION_KEY`, `GOOGLE_CLIENT_ID/SECRET`,
+`GOOGLE_OAUTH_REDIRECT_URI`, `GMAIL_SENDING_DOMAIN`. New Beat tasks `drain_email_queue` (2 min)
+and `refresh_gmail_token` (30 min). Bulk spread, warmup enforcement beyond the cap ramp, bounce
+auto-pause, and reply-aware pausing are M7/M8.
+
+---
+
 ## ADR-013 — Both send modes first-class; Manual is default; Bulk behind an opt-in flag with guardrails
 
 **Status:** Accepted (user-confirmed)
@@ -705,7 +762,7 @@ Structured-output enforcement uses `response_format: json_object` + one bounded 
 | # | Question | Blocks | Leaning |
 |---|---|---|---|
 | Q1 | ~~Final contact-data compliance policy~~ **Resolved (M4, 2026-09-09):** privacy-first — public data only, provenance on everything, **no guessed emails ever used** (verified-or-public only), verify-before-send, suppression at write + send, opt-out line in every email, EU/UK `review_required` gate, 12-month retention for un-engaged contacts. See `docs/compliance.md` + ADR-012 (now Accepted). | M4 | ✅ done |
-| Q2 | Use a **dedicated Google Workspace domain** for outreach instead of a personal Gmail? Strongly reduces account-suspension blast radius and enables proper SPF/DKIM/DMARC. | M6 | Recommended. Cost ~$6/mo. |
+| Q2 | ~~Use a **dedicated Google Workspace domain** for outreach instead of a personal Gmail?~~ **Resolved (M6):** yes — `GMAIL_SENDING_DOMAIN`; the connected account + `profile.from_email` are validated against it. Tokens are Fernet-encrypted at rest; the Beat dispatcher owns sending (ADR-007). See ADR-028. | M6 | ✅ done |
 | Q3 | Should bulk sending ever route through a transactional ESP (e.g. Resend/Postmark) instead of Gmail API, for deliverability + separation? Trade-off: replies then need inbox routing. | M7 | Keep Gmail for v1 (threading + replies are free); revisit if deliverability suffers. |
 | Q4 | ~~Paid enrichment (Hunter/Apollo)~~ **Resolved (M4):** ship `pattern` + MX/SMTP verification and a **fully functional Hunter.io** provider (disabled unless an API key is configured); Apollo stays a stub behind `EmailEnrichmentProvider`. Multiple providers → rank by confidence, keep all candidates with provenance. Pipeline stays provider-agnostic (ADR-026). | M4 | ✅ done |
 | Q5 | ~~Personalization-score threshold + rubric weights~~ **Resolved (M5):** threshold 70/100 with **one** automatic regeneration (failed checks fed back into the prompt, keep the higher score, flag `needs_review` if still low). Store both generations + scores + failure reasons for prompt eval. See ADR-027. | M5 | ✅ done |

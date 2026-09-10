@@ -244,33 +244,34 @@ and the event bus are deferred (no data / no consumer yet).
 
 ---
 
-## M6 — Email queue + Gmail sending (Manual Approval mode)
+## M6 — Email queue + Gmail sending (Manual Approval mode)  ✅ complete (`feat/m6-email-queue-gmail`)
 
 ### Backend
-- ☐ Migration: `email_queue` (+ enum `queue_status`), `email_events`
-- ☐ Gmail OAuth connect flow + callback; `oauth_tokens` encrypted read/write; refresh logic
-- ☐ `integrations/email/gmail.py`: send (MIME + attachment), get thread, history sync stubs
-- ☐ `domains/email/service.py`: state machine (transitions + events + `email_events` writes)
-- ☐ `workers/tasks.py::drain_email_queue`: pause → caps → window → due select → row lock → suppression recheck → send → events → `sent`; backoff → `failed`
-- ☐ Beat schedule: `drain_email_queue` every 2–5 min; Gmail token refresh hourly
-- ☐ Safety config accessors (`settings.sending.*`)
-- ☐ Endpoints: `/email-queue` (list/get), `/approve`, `/send-now`, `/cancel`, PATCH (reschedule/priority), `:pause`, `:resume`, `/status`
-- ☐ `/outreach/{id}/approve` creates/advances the queue row
+- ☑ Migration `0008_m6_email_queue`: `email_queue` + `email_events` (text + CHECK vocab), `oauth_tokens.email_address`; `sending.max_attempts` / `sending.retry_base_seconds` seed
+- ☑ `core/crypto` — Fernet encrypt/decrypt (`TOKEN_ENCRYPTION_KEY`); `integrations/gmail` (`GmailClient` port + `GoogleGmailClient` over httpx, `FakeGmailClient`)
+- ☑ `domains/email/oauth_service` — consent URL, callback (exchange → encrypt → store, sending-domain check), `get_valid_access_token` (refresh < 10 min to expiry), disconnect/status
+- ☑ `domains/email/policy` — pure `SendingPolicy` (global pause, daily/hourly caps, warmup ramp, window in profile tz)
+- ☑ `domains/email/service` — the `email_queue` state machine; every transition writes `email_events`
+- ☑ `domains/email/dispatcher.run_dispatch` — pause → caps/window → promote cooldowns → per row `FOR UPDATE SKIP LOCKED` → suppression recheck → `sending` (committed) → send → `sent` / backoff retry / `failed`
+- ☑ Beat: `drain_email_queue` every 2 min, `refresh_gmail_token` every 30 min
+- ☑ Endpoints: `/email-queue` (list, `/{id}` with events + message), `/status`, `:pause` / `:resume`, `/{id}/approve` `/send-now` `/cancel` `/retry`, `PATCH /{id}`; `/gmail/status` `/oauth-url` `/connect` `/disconnect`
+- ☑ `/outreach/{id}/approve` enqueues (`scheduled` / `waiting_cooldown`); `/reject` cancels the queue row
 
 ### Frontend
-- ☐ Approval queue: filter by status, bulk select, approve/reject, send-now, reschedule
-- ☐ Per-item audit timeline (`email_events`)
-- ☐ Global pause switch + sending status panel (sent today / cap / window / next send)
+- ☑ Send-queue page (`/queue`): tabbed status filters, per-row audit timeline, send-now / retry / cancel
+- ☑ Sending-status panel (sent today vs warmup cap, hour vs cap, window, next send) + global emergency stop
+- ☑ Gmail connect / disconnect card + `/settings/gmail/callback` OAuth landing page
 
 ### Automation
-- ☐ Daily report includes "N awaiting approval" (no send orchestration in n8n)
+- ☑ `20-sending-monitor.json` — 30-min cron → `/email-queue/status` → alert on `global_paused` / failures (no send orchestration in n8n; ADR-007)
+- ⊘ "N awaiting approval" in the daily report — deferred to M10 (the daily report lands there)
 
 ### DevOps
-- ☐ Encryption key management for `oauth_tokens` (env, documented rotation)
+- ☑ `TOKEN_ENCRYPTION_KEY` documented in `.env.example` + compose (generate command inline); rotation = re-encrypt
 
 ### Docs
-- ☐ `docs/deliverability.md` — SPF/DKIM/DMARC, warmup, opt-out line
-- ☐ Update API/DB/tasks; ADR: state machine in code vs triggers (already 003-adjacent — confirm)
+- ☑ API_SPEC / DATABASE / ARCHITECTURE / ROADMAP / CHANGELOG updated; ADR-028; Q2 resolved
+- ⊘ `docs/deliverability.md` (SPF/DKIM/DMARC checklist, warmup schedule) — M11 hardening; the opt-out line is already in the M5 cold-email prompt
 
 ---
 
