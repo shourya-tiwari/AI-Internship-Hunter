@@ -26,6 +26,7 @@ from app.core.logging import get_logger
 from app.core.resilience import CircuitBreaker, CircuitOpenError
 from app.domains.companies.models import Company
 from app.domains.email.bounce import BounceService, looks_like_bounce
+from app.domains.email.compliance import ensure_opt_out_footer
 from app.domains.email.models import EmailQueue
 from app.domains.email.oauth_service import OAuthTokenService
 from app.domains.email.policy import SendingSnapshot, evaluate
@@ -181,7 +182,7 @@ def _build_email(
     return OutgoingEmail(
         to_email=ctx.to_email,
         subject=ctx.subject,
-        body_text=ctx.body,
+        body_text=ensure_opt_out_footer(ctx.body),
         from_email=ctx.from_email or sender_email or "",
         from_name=ctx.from_name,
         attachments=attachments,
