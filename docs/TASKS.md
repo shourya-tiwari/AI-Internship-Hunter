@@ -379,25 +379,48 @@ and the event bus are deferred (no data / no consumer yet).
 
 ---
 
-## M11 — Production hardening
+## M11 — Production hardening ✅
 
 ### Backend
-- ☐ Retry/backoff/circuit-breaker audit on every external call
-- ☐ Celery dead-letter queue + requeue CLI
-- ☐ API rate limiting middleware; verify `Idempotency-Key` coverage
-- ☐ Data-retention purge job (stale un-engaged contacts, `raw_payload` cap); erasure end-to-end test
+- ☑ `core/resilience.py`: `CircuitBreaker` + `retry_async`; wrapped around LLM router, Gmail
+  dispatcher, notification channels; state in `all_breakers()` → `/metrics`
+- ☑ `dead_letter_tasks` + `DeadLetterService`; `ResilientTask` base (autoretry infra errors,
+  `on_failure` → DLQ, `RunCancelled` excluded); allow-listed requeue; `/admin/dead-letters*`
+- ☑ `core/ratelimit.py` token-bucket middleware (`/health` exempt); `Idempotency-Key` on every
+  `POST /stages/*:run` via one `_trigger()` (stored in the run txn), scoped `(key, method, path)`
+- ☑ `pipelines/retention.py` + `retention:run` stage + `run_retention_beat`: activity_log /
+  llm_calls / pipeline_runs / raw_payload / notifications / idempotency_keys purge (floored
+  windows, `dry_run`); 12-month unengaged-contact hard-delete + `retention` suppression;
+  `suppression_list` never touched
+- ☑ `domains/ops/gdpr.py`: `GET /gdpr/export`, `POST /gdpr/erase`; per-contact `DELETE
+  /contacts/{id}?suppress=true` retained; erasure tested end-to-end
+- ☑ `domains/email/compliance.ensure_opt_out_footer` — hard guarantee of an opt-out line per send
+- ☑ `MetricsService` — hand-rolled Prometheus text + JSON `/admin/diagnostics`; `/health/ready`
+  gains gmail + worker-heartbeat checks
+- ☑ Optional OpenTelemetry (`core/observability.py`, `[otel]` extra, `OTEL_ENABLED`)
+- ☑ Migration `0011` (ops tables + suppression reason CHECK); `retention.*` settings
 
 ### DevOps
-- ☐ OpenTelemetry traces/metrics export; dashboards (queue depth, send rate, AI spend, error rate); alerts
-- ☐ Supabase PITR/backups; DR runbook; secret-rotation doc
-- ☐ Load test: dispatcher throughput + discovery fan-out
-- ☐ One-command deploy to Railway/VPS; automated n8n workflow import
-- ☐ `/security-review` on the full branch; resolve high findings
+- ☑ `infra/deploy.sh` — pull → build → migrate (one-shot) → roll → `/health` gate
+- ☑ `infra/n8n/import-workflows.sh` — idempotent import of every workflow via the n8n REST API
+- ☑ `infra/n8n/40-retention.json` (03:00 cron); Beat fallback at 03:17
+- ☑ `infra/loadtest/` — locustfile (API) + `bench_dispatch.py` (drain / fan-out throughput)
+- ☑ Security review of the full branch — **no HIGH/MEDIUM findings** (`docs/SECURITY.md`)
+
+### Frontend
+- ☑ `/reports` page (rendered Markdown, dependency-free renderer) — deferred M10 report viewer
+- ☑ `/ops` page — diagnostics, circuit-breaker state, dead-letter queue (requeue / discard)
+- ☑ Dashboard latest-daily-report card — deferred M10 item
+- ☐ Notification routing matrix UI — deferred to v2 (routes are editable via `PATCH /settings`;
+  the Notifications page shows current routing + the test-send)
 
 ### Docs
-- ☐ `docs/runbooks/` — incident, DR, secret rotation, Gmail re-auth, provider breakage
-- ☐ `docs/deliverability.md` finalized
-- ☐ Final pass on all docs; tag `v1.0`
+- ☑ `docs/DEPLOYMENT.md`, `docs/RUNBOOK.md` (backup/restore, DR, secret rotation),
+  `docs/SECURITY.md` (threat model + M11 review), `docs/DELIVERABILITY.md` (SPF/DKIM/DMARC,
+  warmup, opt-out)
+- ☑ ROADMAP / TASKS / CHANGELOG / DATABASE / API_SPEC / ARCHITECTURE / DECISIONS (ADR-033/034) /
+  openapi
+- ☑ Tag `v1.0.0`
 
 ---
 

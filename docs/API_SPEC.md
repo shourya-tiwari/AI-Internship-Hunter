@@ -360,9 +360,15 @@ per-provider config), `contacts` (people/enrichment providers, verification mode
 | POST | `/pipeline/stages/reply-scan:run` | ⚙️/🔒 **[M8]** poll Gmail for inbound replies (from `gmail_sync_state.history_id`, fallback `messages.list`). Idempotent + resumable. Stats: `{ messages_scanned, genuine_replies, auto_replies, bounces, already_seen, queue_rows_paused, draft_worthy }`. |
 | POST | `/pipeline/stages/followups:run` | ⚙️/🔒 **[M8]** draft replies for `replied` threads, enqueue due follow-ups, close exhausted threads. Stats: `{ reply_drafts, followups_queued, threads_closed }`. |
 | POST | `/pipeline/stages/daily-report:run` | ⚙️/🔒 **[M10]** generate the summary report(s). `params.kinds?` ∈ `[["daily"] (default), ["weekly"], ["monthly"]]`. Idempotent on `(kind, period_key)`. Stats: `{ generated: ["daily:2026-09-10"] }`. |
+| POST | `/pipeline/stages/retention:run` | ⚙️/🔒 **[M11]** purge stale `activity_log` / `llm_calls` / `pipeline_runs` / `notifications` / `idempotency_keys`, null old `raw_payload`, and hard-delete + suppress unengaged contacts. `params.dry_run?` (bool) reports counts without writing. Windows from `settings.retention.*` (floored). Stats: per-table counts. |
 
 Future stages add their own explicit `POST /pipeline/stages/<stage>:run` route in the milestone
 that builds them; an unknown stage is `404`.
+
+**Idempotency (M11).** Every `POST /pipeline/stages/*:run` honours an optional `Idempotency-Key`
+header: a repeat of the same key on the same route replays the original `202` body without
+re-triggering the work (the key is stored in the run's transaction, scoped to `(key, method,
+path)`, and swept after `settings.retention.idempotency_key_hours`). n8n sets one per logical run.
 
 **Run shape** (n8n polls `GET /pipeline/runs/{id}`)
 
@@ -410,6 +416,25 @@ high-signal event (`positive_reply`, `question_reply`, `referral_reply`, `interv
 `queue_paused_by_reply`, `sending_auto_paused`, `pipeline_failed`, `work_email_found`).
 `notifications.enabled = false` mutes everything. n8n keeps only its own workflow-health alerts.
 
+### 4.14 Ops / admin  — **[M11, ADR-033/034]**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/admin/dead-letters` | 🔒 `?status=pending\|requeued\|discarded`, `?limit` — exhausted Celery tasks (task + args + error + traceback) |
+| GET | `/admin/dead-letters/{id}` | 🔒 one row |
+| POST | `/admin/dead-letters/{id}/requeue` | 🔒 re-dispatch the original task with its stored args (allow-listed task names only), then hard-delete the row → `{ requeued: "<task>" }` |
+| DELETE | `/admin/dead-letters/{id}` | 🔒 discard (hard delete), `204` |
+| GET | `/admin/diagnostics` | 🔒/⚙️ JSON operational snapshot: queue depth, send rate, AI spend MTD, notification/pipeline failures, dead-letter depth, circuit-breaker state, running `version` |
+| GET | `/metrics` | 🔒/⚙️ Prometheus text exposition (`text/plain; version=0.0.4`) of the same gauges |
+| GET | `/gdpr/export` | 🔒 `?email=` → everything the system holds about that address (contacts, outreach, threads, suppression) — a Subject Access Request |
+| POST | `/gdpr/erase` | 🔒 `{ email }` → hard-delete every matching contact + add a suppression entry → `{ email, contacts_deleted, suppressed }` |
+
+`DELETE /contacts/{id}?suppress=true` remains the per-contact GDPR path (§4.4).
+
+**Rate limiting (M11).** All routes except `/health*` are behind an in-process token bucket keyed by
+bearer token (or client IP). Over-limit → `429` + `application/problem+json` + `Retry-After`.
+Defaults are generous (`RATE_LIMIT_PER_MINUTE=240`, burst 40); tune via env.
+
 ---
 
 ## 5. OpenAPI
@@ -436,3 +461,4 @@ is authoritative once code exists.
 | M8 Replies | `/threads*`, `/webhooks/gmail`, `/pipeline/stages/reply-scan:run`, `/pipeline/stages/followups:run` |
 | M9 Notifications ✅ | `/notifications*` (+ `/{id}`, `/{id}/retry`, `/{id}/resend`, `:test`) |
 | M10 Analytics ✅ | `/dashboard/summary`, `/analytics/{funnel,activity,timeline,discovery,research,queue,gmail,events,export}`, `/reports/{kind}`, `/pipeline/stages/daily-report:run` |
+| M11 Hardening ✅ | `/admin/dead-letters*`, `/admin/diagnostics`, `/metrics`, `/gdpr/{export,erase}`, `/pipeline/stages/retention:run`; `Idempotency-Key` on all `:run` routes; token-bucket rate limiting |

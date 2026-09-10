@@ -180,10 +180,10 @@ Hard block on ever contacting an address/domain (bounce, opt-out, manual).
 | id | uuid pk | |
 | value | citext not null | email or `@domain` |
 | kind | text check in ('email','domain') not null | |
-| reason | text check in ('bounce','complaint','opt_out','manual','gdpr') not null | |
+| reason | text check in ('bounce','complaint','opt_out','manual','gdpr','retention') not null | `retention` = M11 unengaged-contact purge (`0011`) |
 | created_at | timestamptz | |
 
-**Index**: `unique (value)`.
+**Index**: `unique (value)`. **Never** deleted by the retention job — this is the enforcement record.
 
 ---
 
@@ -535,6 +535,35 @@ created_at, updated_at}`, **unique `(kind, period_key)`**. `period_key` = `YYYY-
 ISO week-start date (weekly) | `YYYY-MM` (monthly). `pipelines/reporting.generate_report` upserts,
 so re-running `daily-report:run` the same day mutates one row.
 
+### `dead_letter_tasks`  — migration `0011_m11_hardening` (M11, ADR-033)
+
+A Celery pipeline-stage task that exhausted its retries (or hit a non-retryable error) lands here
+via `ResilientTask.on_failure`. Hard-deleted on requeue / discard, so the table only ever holds
+**unhandled** failures.
+
+| column | type | notes |
+|---|---|---|
+| id | uuid pk | |
+| task_name / task_id | text | Celery task name + the failed run's task id (log correlation) |
+| args / kwargs | jsonb | the original call — replayed verbatim on requeue |
+| error | text | `Type: message` (≤ 4000) |
+| traceback | text | ≤ 16000; **treat as sensitive** — owner-only, retention-swept (`docs/SECURITY.md`) |
+| retries | int | attempts made before giving up |
+| status | text check in ('pending','requeued','discarded') default 'pending' | |
+| correlation_id | text | |
+| created_at / handled_at | timestamptz | |
+
+**Index**: `(status, created_at)`.
+
+### `idempotency_keys`  — migration `0011` (M11, ADR-033)
+
+Replay cache for `POST /pipeline/stages/*:run`. `id = sha256(key + "\n" + method + "\n" + path)`
+so a value is scoped to one route. Written in the same transaction that creates the `pipeline_runs`
+row; swept by the retention job (`retention.idempotency_key_hours`, default 48).
+
+`{id text pk, request_key text, method text, path text, status_code int, response_body jsonb,
+created_at}`. **Index**: `(created_at)`.
+
 ### `oauth_tokens`
 
 Encrypted Gmail (and future) OAuth tokens: `{provider pk, access_token, refresh_token, scope,
@@ -611,5 +640,6 @@ validated against `GMAIL_SENDING_DOMAIN`. Single-user, so one row per provider (
 | `0008_m6_email_queue` | `email_queue` (text + CHECK vocab; `unique(outreach_message_id)`; `(status, scheduled_for)` dispatcher index; `updated_at` trigger), `email_events` (append-only), `oauth_tokens.email_address`; idempotent seed of `sending.max_attempts` / `sending.retry_base_seconds` |
 | `0009_m7_m8_threads` | `threads` + `inbound_messages` (text + CHECK vocab; `(status, next_followup_at)` follow-up-sweep index; unprocessed-inbound partial index; `updated_at` trigger); idempotent seed of `sending.mode_overrides` / `sending.bounce_rate_*` (M7) + `followups.close_grace_days` / `replies.*` (M8) — no schema change for M7 |
 | `0010_m9_m10_notifications` | `notifications` (text + CHECK vocab; `(status, next_attempt_at)` delivery-scan index; `updated_at` trigger), `activity_log` (`(occurred_at DESC)`, `(type, occurred_at DESC)`, **GIN `(search gin_trgm_ops)`**), `reports` (unique `(kind, period_key)`; `updated_at` trigger); idempotent seed of `notifications.enabled` / `notifications.default_channels` / `notifications.max_attempts` / `notifications.retry_base_seconds` |
+| `0011_m11_hardening` | `dead_letter_tasks` (`(status, created_at)` index), `idempotency_keys` (text pk, `(created_at)` index); widen `ck_suppression_list_reason` to allow `'retention'`; idempotent seed of the seven `retention.*` settings |
 
 Not yet created: `applications` — added by its milestone.
