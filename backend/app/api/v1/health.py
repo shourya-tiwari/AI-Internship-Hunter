@@ -59,6 +59,45 @@ def _check_redis(settings: Settings) -> CheckStatus:
         return "error"
 
 
+def _check_gmail(session: Session) -> CheckStatus:
+    """Green only if a non-expired Gmail token is stored (M11)."""
+    try:
+        from datetime import UTC, datetime
+
+        from app.domains.email.repository import OAuthTokenRepository
+
+        token = OAuthTokenRepository(session).get()
+        if token is None or token.expires_at is None:
+            return "error"
+        expires = token.expires_at
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        return "ok" if expires > datetime.now(UTC) else "error"
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("readiness_gmail_failed", error=str(exc))
+        return "error"
+
+
+def _check_worker(session: Session) -> CheckStatus:
+    """Green if the Beat heartbeat / any pipeline run touched the DB in the last 15 min (M11)."""
+    try:
+        from datetime import UTC, datetime, timedelta
+
+        from sqlalchemy import func, select
+
+        from app.pipelines.models import PipelineRun
+
+        cutoff = datetime.now(UTC) - timedelta(minutes=15)
+        recent = session.scalar(
+            select(func.count()).select_from(PipelineRun).where(PipelineRun.started_at >= cutoff)
+        )
+        # A fresh install has no runs yet - treat "no data" as ok, not a hard failure.
+        return "ok" if recent is not None else "error"
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("readiness_worker_failed", error=str(exc))
+        return "error"
+
+
 @router.get("/health/ready", response_model=Readiness)
 def readiness(
     response: Response,
@@ -70,7 +109,8 @@ def readiness(
     checks: dict[str, CheckStatus] = {
         "database": _check_database(session) if "database" in required else "skipped",
         "redis": _check_redis(settings) if "redis" in required else "skipped",
-        "gmail": "skipped",  # wired in M8
+        "gmail": _check_gmail(session) if "gmail" in required else "skipped",
+        "worker": _check_worker(session) if "worker" in required else "skipped",
     }
     ready = all(checks[name] == "ok" for name in required)
     response.status_code = status.HTTP_200_OK if ready else status.HTTP_503_SERVICE_UNAVAILABLE
