@@ -301,20 +301,24 @@ Added in migration `0008_m6_email_queue`.
 - `index (mode, status)`
 
 **State transitions** — only `domains/email/service.py` writes `status` (ADR-019); every
-transition appends an `email_events` row. **M6 subset** (reply/follow-up states are M8):
+transition appends an `email_events` row. `cooldown_reason` ∈ `{company_cooldown,
+company_serialize, queue_paused, window, daily_cap, hourly_cap, reply_pause}`.
 
 ```
-(POST /outreach/{id}/approve = enqueue, manual = pre-approved)
-  → scheduled | waiting_cooldown        (company cooldown / queue_paused at enqueue)
-waiting_approval → scheduled             (POST /email-queue/{id}/approve; reserved for bulk M7)
+enqueue (POST /outreach/{id}/approve, followups, POST /email-queue:bulk-enqueue)
+  → scheduled | waiting_cooldown        (company cooldown / queue_paused / a live sibling → company_serialize)
 scheduled       → sending                (dispatcher: FOR UPDATE SKIP LOCKED, committed immediately)
                 → waiting_cooldown        (cap / window / company cooldown re-check)
-                → cancelled               (suppression re-check fails)
+                → cancelled               (suppression re-check fails)  |  bounced → cancelled (looks_like_bounce)
 sending         → sent                    (Gmail 2xx; + companies.cooldown_until bumped)
                 → scheduled               (transient Gmail error, attempts < max; scheduled_for += backoff)
                 → failed                   (attempts >= max, or permanent error)
 failed          → scheduled               (POST /email-queue/{id}/retry; attempts reset)
-waiting_cooldown → scheduled              (dispatcher: company cooldown cleared + capacity)
+waiting_cooldown → scheduled              (dispatcher: one per company, when it has no active send; reply_pause excluded)
+sent            → replied                 (M8: a genuine inbound reply on this row's Gmail thread)
+                → closed                  (M8: max follow-ups reached with no reply)
+<non-terminal>  → waiting_cooldown(reply_pause)   (M8: a sibling for the same company got a genuine reply)
+waiting_cooldown(reply_pause) → scheduled (POST /threads/{id}/resume-queue)  |  → cancelled (/cancel-queue)
 any non-terminal → cancelled              (POST /email-queue/{id}/cancel)
 ```
 
@@ -324,55 +328,58 @@ any non-terminal → cancelled              (POST /email-queue/{id}/cancel)
 |---|---|---|
 | id | uuid pk | |
 | email_queue_id | uuid fk → email_queue (cascade) | |
-| type | text not null | 'queued','approved','scheduled','sending','sent','send_failed','retry_scheduled','cooldown_applied','cancelled','rescheduled','suppressed' |
-| payload | jsonb not null default `{}` | attempt #, error, computed `retry_at`, gmail ids |
+| type | text not null | 'queued','approved','scheduled','sending','sent','send_failed','retry_scheduled','cooldown_applied','cancelled','rescheduled','suppressed','bounced','replied','closed','queue_paused_by_reply','resumed','followup_queued' |
+| payload | jsonb not null default `{}` | attempt #, error, computed `retry_at`, gmail ids, followup #, intent |
 | occurred_at | timestamptz not null default now() | |
 
 **Index**: `index (email_queue_id, occurred_at)`.
 
 ---
 
-## 5. Conversations
+## 5. Conversations  — migration `0009_m7_m8_threads` (M8, ADR-030)
 
 ### `threads`
 
 | column | type | notes |
 |---|---|---|
 | id | uuid pk | |
-| company_id | uuid fk → companies | |
-| contact_id | uuid fk → contacts | |
-| gmail_thread_id | text unique not null | |
+| company_id | uuid fk → companies (cascade) | |
+| contact_id | uuid fk → contacts (set null) | |
+| gmail_thread_id | text | `unique`; the join key for inbound matching |
 | subject | text | |
-| status | thread_status enum ('active','awaiting_reply','replied','closed') | default 'awaiting_reply' |
-| sentiment | text check in ('positive','interested','neutral','not_now','rejection','auto_reply','unknown') default 'unknown' | latest genuine inbound |
+| status | text check in ('active','awaiting_reply','replied','closed') | default 'awaiting_reply'; text + CHECK, not a native enum |
+| sentiment | text check in ('positive','interested','neutral','not_now','rejection','auto_reply','unknown') | default 'unknown'; from the latest genuine inbound |
 | followups_sent | int not null default 0 | |
-| max_followups | int not null default 2 | snapshot of policy |
-| next_followup_at | timestamptz | null once replied/closed |
-| last_inbound_at | timestamptz | |
-| last_outbound_at | timestamptz | |
-| closed_reason | text | 'replied','max_followups','manual','bounced' |
-| created_at / updated_at | timestamptz | |
+| max_followups | int not null default 2 | snapshot of `followups.max` at first send |
+| next_followup_at | timestamptz | armed on send; `null` once `followups_sent ≥ max` / replied / closed |
+| last_inbound_at / last_outbound_at | timestamptz | |
+| closed_reason | text check (null or in 'replied','max_followups','manual','bounced') | |
+| created_at / updated_at | timestamptz | `updated_at` trigger |
 
-**Indexes**: `unique (gmail_thread_id)`, `index (status, next_followup_at)` — follow-up sweep,
-`index (company_id)`.
+**Indexes**: `unique (gmail_thread_id)`, `index (status, next_followup_at)` — the follow-up
+sweep, `index (company_id)`.
 
 ### `inbound_messages`
 
 | column | type | notes |
 |---|---|---|
 | id | uuid pk | |
-| thread_id | uuid fk → threads | |
-| gmail_message_id | text unique not null | idempotent ingestion |
+| thread_id | uuid fk → threads (cascade) | |
+| gmail_message_id | text | `unique` — idempotent ingestion |
 | from_email | citext | |
-| snippet | text | |
-| body | text | |
-| received_at | timestamptz not null | |
+| subject / snippet / body | text | |
+| received_at | timestamptz not null | Gmail `internalDate` |
 | is_auto_reply | boolean not null default false | OOO detection |
-| intent | text | classifier: 'positive','question','not_now','rejection','referral','auto_reply','other' |
-| processed_at | timestamptz | null until pipeline handled it |
+| intent | text | classifier: 'positive','question','not_now','rejection','referral','auto_reply','bounce','other' |
+| processed_at | timestamptz | set when `ThreadService.ingest_inbound` handled it |
 
 **Indexes**: `unique (gmail_message_id)`, `index (thread_id, received_at)`,
 `index (processed_at) where processed_at is null`.
+
+**Reply → queue linkage.** A genuine inbound flips the thread to `replied` and, via
+`domains/email`'s service, moves every non-terminal `email_queue` row for that company to
+`waiting_cooldown(reply_pause)` and the originating cold row to `replied`. `reply_pause` rows are
+resumed only by `POST /threads/{id}/resume-queue`.
 
 ---
 
@@ -576,6 +583,7 @@ validated against `GMAIL_SENDING_DOMAIN`. Single-user, so one row per provider (
 | `0006_m4_contacts_enrichment` | `contacts` gains `email_candidates` / `provenance` / `discovery_source` / `review_status` / `discovery_score` (+ `review_status` / `deleted_at` indexes); idempotent seed of `contacts.*` settings |
 | `0007_m5_outreach` | `resumes`, `outreach_messages` (text + CHECK vocab; partial-unique "one active per target+type"; `updated_at` triggers); idempotent seed of `outreach.*` settings + merge of the outreach purposes into `ai.model_routing` / `ai.model_fallback` |
 | `0008_m6_email_queue` | `email_queue` (text + CHECK vocab; `unique(outreach_message_id)`; `(status, scheduled_for)` dispatcher index; `updated_at` trigger), `email_events` (append-only), `oauth_tokens.email_address`; idempotent seed of `sending.max_attempts` / `sending.retry_base_seconds` |
+| `0009_m7_m8_threads` | `threads` + `inbound_messages` (text + CHECK vocab; `(status, next_followup_at)` follow-up-sweep index; unprocessed-inbound partial index; `updated_at` trigger); idempotent seed of `sending.mode_overrides` / `sending.bounce_rate_*` (M7) + `followups.close_grace_days` / `replies.*` (M8) — no schema change for M7 |
 
-Not yet created: `threads`, `inbound_messages`, `applications`, `notifications`, reports — added
-by their milestones.
+Not yet created: `applications`, `notifications`, `daily_reports` / `weekly_reports` — added by
+their milestones.

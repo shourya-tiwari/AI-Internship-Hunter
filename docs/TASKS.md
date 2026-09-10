@@ -275,61 +275,56 @@ and the event bus are deferred (no data / no consumer yet).
 
 ---
 
-## M7 — Bulk Automation mode + company cooldown
+## M7 — Bulk Automation mode + company cooldown  ✅ complete (`feat/m7-m8-automation-followups`)
 
 ### Backend
-- ☐ Bulk enqueue: spread `scheduled_for` with randomized gaps across windows; respect `per_company_cooldown_days`
-- ☐ `companies.cooldown_until` set on send; recompute/promote job (`waiting_cooldown → scheduled`)
-- ☐ Warmup ramp for `daily_cap`
-- ☐ Bounce/complaint handling: contact `bounced` + suppression; rolling bounce-rate → auto global pause + `sending_auto_paused` event
-- ☐ `settings.outreach.default_mode` + per-company/priority override
-- ☐ Queue-count-conservation invariant test helper
-- ☐ Endpoint params: bulk enqueue action, schedule preview
+- ☑ `plan_slots` (pure): spread `scheduled_for` with randomized gaps across windows, warmup-effective daily cap per day
+- ☑ Company serialization in `enqueue` (`company_serialize` reason) + one-per-company `promote_cooldown_rows`; `companies.cooldown_until` bumped on send (M6, retained)
+- ☑ Warmup ramp already enforced by `effective_daily_cap` (M6) + honoured by `plan_slots`
+- ☑ `BounceService` — contact `bounced` + suppression + row cancel; rolling bounce-rate → `sending.global_paused` + `sending_auto_paused` log
+- ☑ `resolve_mode` — `sending.mode_overrides` (`company:` / `priority:`) over `sending.default_mode`
+- ☑ Queue-count-conservation asserted in `test_queue_count_conserved_across_promotion`
+- ☑ Endpoints: `POST /email-queue:bulk-enqueue` (`dry_run` → schedule preview), `POST /email-queue/reorder`
 
 ### Frontend
-- ☐ Bulk enqueue flow with projected-schedule preview
-- ☐ Company detail shows cooldown state + queued siblings
-- ☐ Queue reorder (drag / priority edit)
-- ☐ Settings UI for sending group (caps, window, gaps, warmup, default mode)
+- ☑ Bulk Automation card on `/queue` — projected-schedule preview → enqueue all
+- ☑ Queue reorder via `/reorder` (+ per-row priority PATCH from M6)
+- ⊘ Company-detail cooldown badge, sending-settings form — deferred (settings editable via `PATCH /settings`; cooldown visible on `/email-queue`)
 
 ### Automation
-- ☐ Daily report: bulk-run summary (scheduled today, in cooldown, paused)
+- ⊘ Daily-report bulk summary — M10 (that's where the daily report lands)
 
 ### Docs
-- ☐ Update API/DB/tasks; ADR: cooldown = delay-not-drop, bounce auto-pause thresholds
+- ☑ ADR-029 (bulk extends the dispatcher; serialize-never-drop; bounce auto-pause); Q3 resolved; API/DB/ARCHITECTURE/CHANGELOG updated
 
 ---
 
-## M8 — Reply detection, thread tracking, follow-up automation
+## M8 — Reply detection, thread tracking, follow-up automation  ✅ complete (`feat/m7-m8-automation-followups`)
 
 ### Backend
-- ☐ Migration: `threads` (+ enum `thread_status`), `inbound_messages`
-- ☐ Gmail `users.watch` setup + Pub/Sub topic/subscription; `POST /webhooks/gmail` (verify Google JWT + shared secret)
-- ☐ `workers/tasks.py::sync_gmail_history`: `history.list` → new inbound → upsert thread + message (idempotent on `gmail_message_id`)
-- ☐ Polling fallback task; watch renewal in Beat
-- ☐ Intent classifier (rules → cheap LLM) + `is_auto_reply` (OOO) detection
-- ☐ `pipelines/reply_scan.py`: process unprocessed inbound → set thread status/sentiment → reply-aware queue pause → events
-- ☐ `pipelines/followups.py`: schedule `follow_up_1/2` at gaps if no genuine reply & under max; generate + enqueue; close thread at max
-- ☐ Reply-draft generation on positive/question
-- ☐ Endpoints: `/threads*` (list/get/patch, draft-reply, resume-queue, cancel-queue), `reply-scan:run`, `followups:run`
-- ☐ CLI: `pipeline run reply-scan`, `pipeline run followups`
+- ☑ Migration `0009_m7_m8_threads`: `threads` + `inbound_messages` (text + CHECK vocab; follow-up-sweep + unprocessed-inbound indexes; `updated_at` trigger)
+- ☑ Gmail adapter: `get_profile` / `list_history` / `list_message_ids` / `get_message` (httpx, no SDK)
+- ☑ `pipelines/reply_scan` — poll from `gmail_sync_state.history_id` (fallback `messages.list`), resumable, idempotent on `inbound_messages.gmail_message_id`
+- ☑ `domains/threads/classify` — rules-first `is_auto_reply` (OOO) + NDR + intent; `replies.classifier_llm_enabled` gates an advisory LLM pass
+- ☑ `ThreadService` — `record_outbound` (dispatcher), `ingest_inbound` (replied → pause company queue + mark cold row `replied` + flag reply draft; NDR → `BounceService`)
+- ☑ `pipelines/followups` — reply drafts + due follow-up enqueue (via `EmailQueueService.enqueue`, threaded) + close at max
+- ☑ `generate_reply_draft` / `generate_followup` (reuse M3 LLM machinery)
+- ☑ Endpoints: `/threads` (list/get/patch), `/threads/{id}/draft-reply|resume-queue|cancel-queue`, `reply-scan:run`, `followups:run`, `GET /analytics/outreach`
+- ☑ CLI: `pipeline run reply-scan | followups`; Celery `workers.run_reply_scan` / `run_followups`
+- ⊘ Gmail `users.watch` + Pub/Sub + `POST /webhooks/gmail` — deferred; polling is the v1 path (ADR-030)
 
 ### AI
-- ☐ Prompts: `reply_classify_v1.md`, `reply_draft_v1.md`
+- ☑ `reply_draft_v1.md` (+ offline echo stub); `reply_classify` is rules-first (LLM optional, no prompt shipped yet)
 
 ### Automation
-- ☐ Workflow `20-reply-and-followups.json`: 15-min cron → `reply-scan:run` (skip if Pub/Sub on) → `followups:run`
+- ☑ `20-reply-and-followups.json`: 15-min cron → `reply-scan:run` → `followups:run` with poll loops + failure alert
 
 ### Frontend
-- ☐ Conversations list (status, sentiment, next follow-up)
-- ☐ Thread timeline (outbound + inbound interleaved) + research context link
-- ☐ Resume/cancel company queue actions; reply-draft review + send
-
-### Data/DB
-- ☐ Migration: `threads`, `inbound_messages`; indexes for follow-up sweep
+- ☑ Conversations list (status / sentiment / next follow-up) + slide-over timeline (outbound + inbound interleaved)
+- ☑ Resume / cancel company queue + "Draft a reply"; 30-day analytics card
 
 ### Docs
-- ☐ Update API/DB/tasks; ADR: Pub/Sub vs polling default
+- ☑ ADR-030 (polling; shared queue↔thread state machine; follow-ups re-enter the queue); API/DB/ARCHITECTURE/CHANGELOG + openapi updated
 
 ---
 
