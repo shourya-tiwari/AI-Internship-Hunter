@@ -8,7 +8,17 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import analytics, email_queue, gmail, health, meta, outreach, pipeline, research
+from app.api.v1 import (
+    analytics,
+    email_queue,
+    gmail,
+    health,
+    meta,
+    outreach,
+    pipeline,
+    research,
+    threads,
+)
 from app.api.v1 import contacts as contacts_pipeline
 from app.domains.companies.router import router as companies_router
 from app.domains.contacts.router import router as contacts_router
@@ -31,3 +41,4 @@ api_router.include_router(pipeline.router)
 api_router.include_router(analytics.router)
 api_router.include_router(email_queue.router)
 api_router.include_router(gmail.router)
+api_router.include_router(threads.router)
