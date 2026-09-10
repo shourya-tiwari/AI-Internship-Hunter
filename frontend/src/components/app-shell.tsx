@@ -8,6 +8,7 @@ import {
   Mail,
   Plug,
   Radar,
+  Send,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -24,6 +25,7 @@ const NAV = [
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/discovery", label: "Discovery", icon: Radar },
   { href: "/outreach", label: "Outreach", icon: Mail },
+  { href: "/queue", label: "Send queue", icon: Send },
   { href: "/resumes", label: "Resumes", icon: FileText },
   { href: "/providers", label: "Providers", icon: Plug },
 ];

@@ -69,7 +69,10 @@ export const outreachApi = {
       body: { instructions: instructions || null },
     }),
   approve: (token: string | null, id: string) =>
-    apiData<OutreachMessage>(`/api/v1/outreach/${id}/approve`, { token, method: "POST" }),
+    apiData<{ message: OutreachMessage; queue: { id: string; status: string } | null }>(
+      `/api/v1/outreach/${id}/approve`,
+      { token, method: "POST" },
+    ),
   reject: (token: string | null, id: string, reason?: string) =>
     apiData<OutreachMessage>(`/api/v1/outreach/${id}/reject`, {
       token,
