@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import DependencyUnavailableError
 from app.core.logging import get_logger
 from app.domains.companies.models import Company
+from app.domains.email.bounce import BounceService, looks_like_bounce
 from app.domains.email.models import EmailQueue
 from app.domains.email.oauth_service import OAuthTokenService
 from app.domains.email.policy import SendingSnapshot, evaluate
@@ -120,8 +121,14 @@ async def run_dispatch(
                 access_token, sender_email = await oauth.get_valid_access_token()
             result = await gmail.send(access_token, _build_email(ctx, sender_email, storage))
         except (GmailPermanentError, DependencyUnavailableError) as exc:
-            svc.mark_failed(row, str(exc), permanent=True)
-            stats["failed"] += 1
+            if isinstance(exc, GmailPermanentError) and looks_like_bounce(str(exc)):
+                BounceService(session).record_bounce(
+                    row.to_email, reason=str(exc), source="send_failure"
+                )
+                stats["bounced"] += 1
+            else:
+                svc.mark_failed(row, str(exc), permanent=True)
+                stats["failed"] += 1
             session.commit()
             continue
         except GmailTransientError as exc:
@@ -135,6 +142,7 @@ async def run_dispatch(
             gmail_message_id=result.gmail_message_id,
             gmail_thread_id=result.gmail_thread_id,
         )
+        _record_thread(session, row, ctx.subject)
         session.commit()
         stats["sent"] += 1
         sent_today += 1
@@ -165,6 +173,27 @@ def _build_email(
         from_name=ctx.from_name,
         attachments=attachments,
         thread_id=ctx.thread_id,
+    )
+
+
+def _record_thread(session: Session, row: EmailQueue, subject: str) -> None:
+    """Upsert the conversation thread + arm the first follow-up timer (M8)."""
+    from app.domains.outreach.models import OutreachMessage
+    from app.domains.threads.service import OutboundInfo, ThreadService
+
+    if not row.gmail_thread_id or row.sent_at is None:
+        return
+    msg = session.get(OutreachMessage, row.outreach_message_id)
+    ThreadService(session).record_outbound(
+        OutboundInfo(
+            gmail_thread_id=row.gmail_thread_id,
+            company_id=row.company_id,
+            contact_id=row.contact_id,
+            subject=subject,
+            sent_at=row.sent_at,
+            outreach_message_id=row.outreach_message_id,
+            is_followup=bool(msg and msg.type in ("follow_up_1", "follow_up_2")),
+        )
     )
 
 
