@@ -328,51 +328,54 @@ and the event bus are deferred (no data / no consumer yet).
 
 ---
 
-## M9 — Smart notifications
+## M9 — Smart notifications ✅ (shipped with M10)
 
 ### Backend
-- ☐ `domains/notifications`: `notifications` table, dispatcher, retry/backoff
-- ☐ `integrations/notify/telegram.py`, `discord.py`, `email_channel.py`
-- ☐ Event → channel routing from `settings`; per-event toggles
-- ☐ Subscribe notification handlers to domain events from M2–M8
-- ☐ Endpoints: `/notifications` (list), `/notifications:test`
+- ☑ `core/events.py`: in-process `EventBus` (14 event types, `HIGH_SIGNAL_EVENTS`), leaf module (ADR-031)
+- ☑ `app/wiring.py`: register consumers once (FastAPI + Celery)
+- ☑ `domains/notifications`: `notifications` table, `NotificationService` (`record` / `deliver_due` / `retry` / `resend` / `send_test`), retry with exponential backoff + `skipped`
+- ☑ `integrations/notify/{telegram,discord,email_channel}.py` behind `NotificationProvider` (raw httpx, typed errors)
+- ☑ Event → channel routing from `settings["notifications.routes"]` + `default_channels` fallback; `notifications.enabled` master switch; 6 h dedup window
+- ☑ Emit events across discovery / contact-discovery / outreach-gen / email.mark_sent / threads.ingest_inbound / threads.patch / followups / bounce / research / Celery failure handlers
+- ☑ Beat: `deliver_notifications` (60 s)
+- ☑ Endpoints: `GET /notifications`, `POST /notifications:test`, `GET /notifications/{id}`, `POST /notifications/{id}/{retry,resend}`
 
 ### Automation
-- ☐ n8n workflow-health alerts via native Telegram/Discord nodes (separate from domain events)
+- ☑ n8n workflow-health alerts stay in native nodes (`20-sending-monitor`, `30-daily-report`) — separate from domain events
 
 ### Frontend
-- ☐ Notifications page (history, status, filters)
-- ☐ Settings: per-event × per-channel toggle matrix + channel credential handles
+- ☑ Notifications page (history, status/channel filters, retry, resend, test-notification card)
 
 ### Data/DB
-- ☐ Migration: `notifications`
+- ☑ Migration `0010`: `notifications` + seed `notifications.*` settings
 
 ### Docs
-- ☐ Update API/DB/tasks
+- ☑ ROADMAP / TASKS / CHANGELOG / DATABASE / API_SPEC / ARCHITECTURE / DECISIONS (ADR-031) / openapi
 
 ---
 
-## M10 — Daily report, weekly analytics, dashboard
+## M10 — Daily report, weekly analytics, dashboard ✅
 
 ### Backend
-- ☐ Migration: `daily_reports`, `weekly_reports`
-- ☐ `pipelines/reporting.py`: daily aggregation (discovery/contacts/emails/replies/interviews); idempotent on date
-- ☐ Weekly rollup: reply/interview/offer rates, best subject line, best template, top converting category, follow-up + prioritize lists
-- ☐ Markdown renderer for reports
-- ☐ Dashboard aggregate endpoints: `/dashboard/summary`, `/analytics/funnel`, `/analytics/weekly`, `/reports/daily`, `/reports/weekly`, `/analytics/ai-spend`
-- ☐ CLI: `pipeline run daily-report`, `pipeline run weekly-analytics`
+- ☑ Migration `0010`: `activity_log` (pg_trgm GIN on `search`), `reports` (unique `(kind, period_key)`)
+- ☑ `domains/analytics/activity.py`: `record_activity` (event-bus consumer) + `query_timeline` (ILIKE search, base64 cursor)
+- ☑ `pipelines/reporting.py`: daily/weekly/monthly aggregation from `activity_log` + dashboard snapshot; Markdown renderer; idempotent upsert on `(kind, period_key)`
+- ☑ `AnalyticsService` (read-only): `dashboard`, `funnel`, `activity_series`, `discovery/research/queue/gmail` stats
+- ☑ Endpoints: `/dashboard/summary`, `/analytics/{funnel,activity,timeline,discovery,research,queue,gmail,events,export}`, `/reports/{kind}`
+- ☑ CSV export (streaming, 8 datasets)
+- ☑ New stage `daily-report:run` + Celery task `workers.run_reporting`
 
 ### Automation
-- ☐ `10-daily-discovery.json` tail → `daily-report:run` → deliver via notifications
-- ☐ Workflow `30-weekly-analytics.json`: Sunday cron → `weekly-analytics:run`
+- ☑ `infra/n8n/30-daily-report.json`: 06:30 cron → `daily-report:run` → poll → alert on failure
 
 ### Frontend
-- ☐ Dashboard: companies / contacts / emails / interviews / rates cards (spec Feature 8)
-- ☐ Funnel chart (time-in-stage, conversion)
-- ☐ Report viewer (daily + weekly, rendered markdown)
+- ☑ Rebuilt dashboard: all spec metrics + response funnel + inline-SVG bar/line charts (`components/charts.tsx`, no chart lib)
+- ☑ Activity timeline page (full-text search + type filter + cursor paging)
+- ☑ CSV export buttons; nav entries
+- ☐ Standalone report-viewer page (rendered Markdown) — deferred; `rendered_md` is available via `/reports/{kind}`
 
 ### Docs
-- ☐ Update API/DB/tasks; verify dashboard math against raw counts in a test
+- ☑ ROADMAP / TASKS / CHANGELOG / DATABASE / API_SPEC / ARCHITECTURE / DECISIONS (ADR-032) / openapi; dashboard math verified against raw counts in `test_analytics_dashboard.py`
 
 ---
 
