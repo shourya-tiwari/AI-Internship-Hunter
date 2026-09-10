@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.core.events import SENDING_AUTO_PAUSED, DomainEvent, publish
 from app.core.http import PoliteClient
 from app.core.logging import get_logger
 from app.domains.ai.models import LlmCallStatus
@@ -296,6 +297,24 @@ async def run_research(
                     spent_usd=status.spent_usd,
                     budget_usd=status.budget_usd,
                     detail=str(exc),
+                )
+                publish(
+                    DomainEvent(
+                        name=SENDING_AUTO_PAUSED,
+                        title="Research paused — AI budget exceeded",
+                        summary=f"${status.spent_usd:.2f} spent of ${status.budget_usd:.2f} "
+                        f"({status.month})",
+                        entity_type=None,
+                        payload={
+                            "reason": "ai_budget_exceeded",
+                            "stage": "research",
+                            "month": status.month,
+                            "spent_usd": status.spent_usd,
+                            "budget_usd": status.budget_usd,
+                            "dedup": f"ai_budget_exceeded:{status.month}",
+                        },
+                    ),
+                    session,
                 )
                 break
 

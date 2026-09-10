@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ConflictError, NotFoundError
+from app.core.events import EMAIL_SENT, DomainEvent, publish
 from app.core.logging import get_logger
 from app.core.pagination import PageParams
 from app.core.responses import PageMeta
@@ -341,6 +342,23 @@ class EmailQueueService:
             {"gmail_message_id": gmail_message_id, "gmail_thread_id": row.gmail_thread_id},
         )
         self._sync_message_status(row, MessageStatus.SENT, None)
+        company = self._session.get(Company, row.company_id)
+        publish(
+            DomainEvent(
+                name=EMAIL_SENT,
+                title=f"Email sent to {row.to_email}",
+                summary=f"{company.name if company else 'company'} — {row.mode} mode",
+                entity_type="email_queue",
+                entity_id=str(row.id),
+                payload={
+                    "to_email": row.to_email,
+                    "company": company.name if company else None,
+                    "mode": row.mode,
+                    "dedup": f"email_sent:{row.id}",
+                },
+            ),
+            self._session,
+        )
         logger.info("email_sent", queue_id=str(row.id), to=row.to_email)
 
     def mark_failed(self, row: EmailQueue, error: str, *, permanent: bool) -> None:

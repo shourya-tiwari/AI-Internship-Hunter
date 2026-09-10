@@ -18,6 +18,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
+from app.core.events import (
+    INTERVIEW_SCHEDULED,
+    POSITIVE_REPLY,
+    QUESTION_REPLY,
+    QUEUE_PAUSED_BY_REPLY,
+    REFERRAL_REPLY,
+    REJECTION_REPLY,
+    DomainEvent,
+    publish,
+)
 from app.core.logging import get_logger
 from app.core.pagination import PageParams
 from app.core.responses import PageMeta
@@ -39,6 +49,13 @@ from app.domains.threads.schemas import (
 from app.integrations.gmail.base import InboundMessage as GmailInbound
 
 logger = get_logger(__name__)
+
+_INTENT_EVENT: dict[ReplyIntent, str] = {
+    ReplyIntent.POSITIVE: POSITIVE_REPLY,
+    ReplyIntent.QUESTION: QUESTION_REPLY,
+    ReplyIntent.REJECTION: REJECTION_REPLY,
+    ReplyIntent.REFERRAL: REFERRAL_REPLY,
+}
 
 
 @dataclass(slots=True)
@@ -165,6 +182,44 @@ class ThreadService:
             intent=cls.intent.value,
             queue_paused=result.queue_paused,
         )
+
+        from app.domains.companies.models import Company
+
+        company = self._session.get(Company, thread.company_id)
+        cname = company.name if company else "a company"
+        event_name = _INTENT_EVENT.get(cls.intent)
+        if event_name is not None:
+            publish(
+                DomainEvent(
+                    name=event_name,
+                    title=f"{cls.intent.value.title()} reply from {cname}",
+                    summary=(thread.subject or msg.subject or "")[:200],
+                    entity_type="thread",
+                    entity_id=str(thread.id),
+                    payload={
+                        "company": cname,
+                        "intent": cls.intent.value,
+                        "dedup": f"reply:{msg.gmail_message_id}",
+                    },
+                ),
+                self._session,
+            )
+        if result.queue_paused:
+            publish(
+                DomainEvent(
+                    name=QUEUE_PAUSED_BY_REPLY,
+                    title=f"Queue paused — reply from {cname}",
+                    summary=f"{result.queue_paused} pending email(s) held pending your response",
+                    entity_type="thread",
+                    entity_id=str(thread.id),
+                    payload={
+                        "company": cname,
+                        "held": result.queue_paused,
+                        "dedup": f"queue_paused:{msg.gmail_message_id}",
+                    },
+                ),
+                self._session,
+            )
         return result
 
     def _handle_ndr(self, msg: GmailInbound, cls: Classification) -> IngestResult:
@@ -246,9 +301,28 @@ class ThreadService:
         if thread is None:
             raise NotFoundError(f"no thread with id {thread_id}")
         data = payload.model_dump(exclude_unset=True)
+        prev_sentiment = thread.sentiment
         for k, v in data.items():
             setattr(thread, k, v.value if hasattr(v, "value") else v)
         self._session.flush()
+        if data.get("sentiment") == "interested" and prev_sentiment != "interested":
+            from app.domains.companies.models import Company
+
+            company = self._session.get(Company, thread.company_id)
+            publish(
+                DomainEvent(
+                    name=INTERVIEW_SCHEDULED,
+                    title=f"Interview / next step with {company.name if company else 'a company'}",
+                    summary=(thread.subject or "")[:200],
+                    entity_type="thread",
+                    entity_id=str(thread.id),
+                    payload={
+                        "company": company.name if company else None,
+                        "dedup": f"interview:{thread.id}",
+                    },
+                ),
+                self._session,
+            )
         return ThreadRead.model_validate(thread, from_attributes=True)
 
     # -- queue actions ---------------------------------------------------
