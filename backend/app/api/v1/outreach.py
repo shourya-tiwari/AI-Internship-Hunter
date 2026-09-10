@@ -3,8 +3,8 @@
 ``/outreach`` is the drafted-message lifecycle (list / get / edit / approve /
 reject) plus regeneration; ``/resumes`` manages the resume files the matcher
 picks from. ``POST /pipeline/stages/outreach-gen:run`` (in ``pipeline.py``) drives
-batch generation. ``approve`` here only moves message status - the ``email_queue``
-row is created in M6.
+batch generation. ``approve`` marks the message ``approved`` **and** enqueues it for
+sending (M6) - LinkedIn requests are approved but not enqueued.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -20,7 +21,12 @@ from app.core.errors import UnprocessableError
 from app.core.pagination import PageParams, list_envelope
 from app.core.responses import Envelope, ListEnvelope
 from app.core.security import Principal, require_owner
+from app.domains.email.enums import NON_TERMINAL, QueueStatus
+from app.domains.email.repository import EmailQueueRepository
+from app.domains.email.schemas import EmailQueueRead
+from app.domains.email.service import EmailQueueService
 from app.domains.outreach.enums import MessageStatus, OutreachType
+from app.domains.outreach.models import OutreachMessage
 from app.domains.outreach.repository import OutreachFilters
 from app.domains.outreach.schemas import (
     OutreachMessageRead,
@@ -31,6 +37,12 @@ from app.domains.outreach.schemas import (
 )
 from app.domains.outreach.service import OutreachService
 from app.pipelines.outreach_gen import regenerate_message_sync
+
+
+class OutreachApproveResult(BaseModel):
+    message: OutreachMessageRead
+    queue: EmailQueueRead | None = None
+
 
 router = APIRouter(tags=["outreach"])
 
@@ -102,17 +114,30 @@ def regenerate_outreach(
     return Envelope(data=OutreachMessageRead.model_validate(message))
 
 
-@router.post("/outreach/{message_id}/approve", response_model=Envelope[OutreachMessageRead])
+@router.post("/outreach/{message_id}/approve", response_model=Envelope[OutreachApproveResult])
 def approve_outreach(
     message_id: uuid.UUID, _: OwnerDep, session: DbDep
-) -> Envelope[OutreachMessageRead]:
-    return Envelope(data=OutreachService(session).approve(message_id))
+) -> Envelope[OutreachApproveResult]:
+    """Approve the draft and enqueue it for sending (M6). LinkedIn requests are not enqueued."""
+    read = OutreachService(session).approve(message_id)
+    queue_row: EmailQueueRead | None = None
+    if read.channel == "email":
+        message = session.get(OutreachMessage, message_id)
+        assert message is not None
+        row = EmailQueueService(session).enqueue(message)
+        queue_row = EmailQueueRead.model_validate(row, from_attributes=True)
+    return Envelope(data=OutreachApproveResult(message=read, queue=queue_row))
 
 
 @router.post("/outreach/{message_id}/reject", response_model=Envelope[OutreachMessageRead])
 def reject_outreach(
     message_id: uuid.UUID, payload: OutreachRejectRequest, _: OwnerDep, session: DbDep
 ) -> Envelope[OutreachMessageRead]:
+    """Reject the draft; if it was already enqueued, cancel the queue row too."""
+    queue_row = EmailQueueRepository(session).by_message(message_id)
+    if queue_row is not None and QueueStatus(queue_row.status) in NON_TERMINAL:
+        EmailQueueService(session).cancel(queue_row.id, payload.reason)
+        return Envelope(data=OutreachService(session).get(message_id))
     return Envelope(data=OutreachService(session).reject(message_id, payload.reason))
 
 
