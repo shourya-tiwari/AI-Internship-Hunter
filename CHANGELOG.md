@@ -8,6 +8,61 @@ no public release cadence yet; each milestone lands on `main` behind a PR.
 
 ## [Unreleased]
 
+### M9 + M10 — Smart notifications, operator dashboard, activity timeline, reports
+
+**Added**
+- **`core/events.py`** (ADR-031) — in-process `EventBus`: `subscribe(name|"*", handler)`,
+  `publish(event, session)`. Handlers run **synchronously in the emitter's transaction** and never
+  raise (the bus catches + logs). 14 event constants + `HIGH_SIGNAL_EVENTS`. `core` stays a leaf.
+- **`app/wiring.py`** — registers the two consumers once; called by the FastAPI factory and the
+  Celery app so events from a request *or* a task are both handled.
+- **`domains/notifications`** (migration `0010`) — `notifications` table (one row per event ×
+  routed channel), `NotificationService`:
+  - `record(event)` — routes via `settings["notifications.routes"]` (per-event → channels) with a
+    `notifications.default_channels` fallback for `HIGH_SIGNAL_EVENTS`; writes `pending` rows;
+    6 h `payload["dedup"]` window.
+  - `deliver_due()` — Beat loop `deliver_notifications` (60 s): sends each due row, moves it
+    `sent` / `retrying` (exp. backoff, cap 1 h) / `failed` (at `max_attempts`) / `skipped`
+    (channel unconfigured). `retry` re-queues, `resend` clones as a fresh `pending` row.
+- **`integrations/notify/{telegram,discord,email_channel}`** behind `NotificationProvider` — raw
+  `httpx`, no SDKs; typed `NotifyTransient`/`Permanent`/`Config` errors. The email channel takes a
+  caller-supplied `GmailSendCtx` so `integrations/notify` never imports `domains/email`.
+- **Event emission** wired into: discovery (`internship_discovered`), contact-discovery
+  (`engineering_contact_found`, `work_email_found`), outreach-gen (`outreach_generated`,
+  `sending_auto_paused` on AI budget), `email/service.mark_sent` (`email_sent`),
+  `threads.ingest_inbound` (`positive/question/rejection/referral_reply`, `queue_paused_by_reply`),
+  `threads.patch` (`interview_scheduled` when sentiment → `interested`), `followups`
+  (`followup_due`), `email/bounce` (`sending_auto_paused`), research (`sending_auto_paused`),
+  every Celery stage's failure handler (`pipeline_failed`).
+- **`domains/analytics`** (migration `0010`, ADR-032):
+  - `activity_log` — event bus's 2nd consumer (`record_activity`, subscribed to `"*"`); lowercased
+    `search` column with a **pg_trgm GIN index** backs `GET /analytics/timeline` (ILIKE, base64
+    cursor).
+  - `AnalyticsService` (read-only — every number is a `COUNT`/`date_trunc` over the live tables):
+    `GET /dashboard/summary`, `/analytics/{funnel,activity,discovery,research,queue,gmail,events}`.
+  - `reports` (unique `(kind, period_key)`) + `pipelines/reporting.py` — daily/weekly/monthly
+    Markdown summaries, idempotent upsert. New stage `daily-report:run` + Celery task
+    `workers.run_reporting`. `GET /reports/{kind}`.
+  - `GET /analytics/export` — streaming CSV, 8 datasets (`companies`, `contacts`, `jobs`,
+    `outreach`, `email_queue`, `email_events`, `notifications`, `activity`).
+- **Settings** — `notifications.enabled`, `notifications.routes`, `notifications.default_channels`
+  (`["telegram"]`), `notifications.max_attempts` (5), `notifications.retry_base_seconds` (60).
+- **Config / env** — `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DISCORD_WEBHOOK_URL`,
+  `NOTIFY_EMAIL_TO` (all optional; an unconfigured channel is skipped at delivery).
+- **Frontend** — rebuilt dashboard (`/`) with all spec metrics + inline-SVG bar/line/funnel charts
+  (`components/charts.tsx`, no chart library); **Notifications** page (filters, retry, resend,
+  test); **Activity** timeline page (full-text search + type filter + cursor paging); CSV export
+  buttons; nav entries. `lib/api/{analytics,notifications}.ts`.
+- **n8n** — `30-daily-report.json` (06:30 cron → `daily-report:run`, alert on failure).
+- **Tests** — `tests/unit/test_event_bus.py`, `tests/integration/test_notifications.py`
+  (routing / dedup / disabled / delivery / backoff / retry / resend / test endpoint),
+  `tests/integration/test_analytics_dashboard.py` (dashboard shape / funnel / timeline search +
+  paging / activity series / report idempotency / CSV export / wiring). 367 backend tests pass.
+
+**Changed**
+- `Beat` schedule gains `deliver-notifications` (60 s).
+- `docs/openapi.json` regenerated.
+
 ### M8 — Reply detection, thread tracking, follow-up automation
 
 **Added**

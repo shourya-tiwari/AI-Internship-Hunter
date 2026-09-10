@@ -1,0 +1,120 @@
+{
+  "name": "30 - Daily summary report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "30 6 * * *" }] }
+      },
+      "id": "d30-0000-4000-8000-000000000001",
+      "name": "Every day 06:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/stages/daily-report:run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"correlation_id\": \"{{ $execution.id }}\", \"params\": { \"kinds\": [\"daily\"] } }",
+        "options": { "timeout": 10000, "retry": { "retry": { "maxTries": 3, "waitBetweenTries": 5000 } } }
+      },
+      "id": "d30-0000-4000-8000-000000000002",
+      "name": "Trigger daily-report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": { "amount": 15, "unit": "seconds" },
+      "id": "d30-0000-4000-8000-000000000003",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/runs/{{ $('Trigger daily-report').item.json.data.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }]
+        },
+        "options": { "timeout": 10000 }
+      },
+      "id": "d30-0000-4000-8000-000000000004",
+      "name": "Poll run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [860, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "failed",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "failed",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "or"
+        }
+      },
+      "id": "d30-0000-4000-8000-000000000005",
+      "name": "Run failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1060, 300]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Daily report generation failed: run {{ $json.data.id }} status={{ $json.data.status }}"
+      },
+      "id": "d30-0000-4000-8000-000000000006",
+      "name": "Alert: report failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1280, 400]
+    },
+    {
+      "parameters": {},
+      "id": "d30-0000-4000-8000-000000000007",
+      "name": "Done",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1280, 200]
+    }
+  ],
+  "connections": {
+    "Every day 06:30": {
+      "main": [[{ "node": "Trigger daily-report", "type": "main", "index": 0 }]]
+    },
+    "Trigger daily-report": {
+      "main": [[{ "node": "Wait", "type": "main", "index": 0 }]]
+    },
+    "Wait": {
+      "main": [[{ "node": "Poll run", "type": "main", "index": 0 }]]
+    },
+    "Poll run": {
+      "main": [[{ "node": "Run failed?", "type": "main", "index": 0 }]]
+    },
+    "Run failed?": {
+      "main": [
+        [{ "node": "Alert: report failed", "type": "main", "index": 0 }],
+        [{ "node": "Done", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "pinData": {},
+  "tags": ["infra", "m10", "analytics"]
+}

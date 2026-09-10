@@ -27,3 +27,9 @@ celery_app.conf.update(
     worker_max_tasks_per_child=500,
     beat_schedule=BEAT_SCHEDULE,
 )
+
+# Events emitted from background tasks must also reach the notifications /
+# activity-log consumers (ADR-031 / ADR-032).
+from app.wiring import register_consumers  # noqa: E402
+
+register_consumers()

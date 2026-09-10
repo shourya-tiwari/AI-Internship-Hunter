@@ -79,10 +79,12 @@ backend/
     core/
       config.py             # pydantic-settings, env-driven
       db.py                 # engine, session, base
+      events.py             # in-process domain-event bus (ADR-031); leaf module
       security.py           # Supabase JWT verify, service-token auth for n8n
       logging.py            # structlog JSON logging + correlation id
       errors.py             # domain exception types → problem+json
       pagination.py
+    wiring.py               # registers the event-bus consumers (notifications + activity_log)
     domains/
       companies/            # models, schemas, repository, service, router
       jobs/
@@ -94,8 +96,8 @@ backend/
       replies/              # inbound ingestion, thread tracking, intent classification
       followups/            # follow-up scheduling + stop conditions
       applications/         # lifecycle / pipeline board
-      notifications/        # domain events → channels
-      analytics/            # dashboard aggregates, daily & weekly reports
+      notifications/        # event-bus consumer → routed rows → Beat delivery loop (ADR-031)
+      analytics/            # activity_log (searchable timeline) + read-only dashboard + reports (ADR-032)
       profile/              # candidate profile, resumes, settings/feature flags
     pipelines/
       base.py               # RunTracker: owns pipeline_runs + stage_runs, partial-failure, cancel
@@ -129,7 +131,7 @@ backend/
         base.py  telegram.py  discord.py  email_channel.py
     workers/
       celery_app.py
-      beat.py               # ONLY infra-periodic: drain email queue, renew Gmail watch, retries
+      beat.py               # ONLY infra-periodic: drain email queue, renew Gmail watch, deliver notifications, retries
       tasks.py
     api/
       v1/
@@ -388,15 +390,52 @@ tracking-free link max; unsubscribe/opt-out line; suppression list enforced at e
 
 ---
 
-## 9. Notifications
+## 9. Notifications  — M9 as built `[ADR-031]`
 
-- Domain services emit events (`InternshipDiscovered`, `WorkEmailFound`, `PositiveReply`,
-  `FollowupDue`, `InterviewScheduled`, `QueuePausedByReply`, `SendingAutoPaused`).
-- `notifications` domain renders per-channel templates and dispatches via `notify/*` adapters
-  (Telegram, Discord, email). Each event type × channel is toggleable in settings; failures retry
-  with backoff and are recorded.
-- **Workflow-level** alerts (a n8n workflow failed, a stage returned `failed`) are handled by n8n's
-  own Telegram/Discord nodes — that is orchestration health, not a domain event.
+**The event bus** (`app/core/events.py`) — deferred since ADR-022 "until its first consumer"; M9 is
+it. A tiny in-process `EventBus`: `subscribe(name|"*", handler)`, `publish(event, session)`. `core`
+stays a leaf (stdlib + sqlalchemy only). 14 event constants:
+`internship_discovered`, `engineering_contact_found`, `work_email_found`, `outreach_generated`,
+`email_sent`, `positive_reply`, `question_reply`, `rejection_reply`, `referral_reply`,
+`followup_due`, `queue_paused_by_reply`, `sending_auto_paused`, `interview_scheduled`,
+`pipeline_failed`.
+
+- Handlers run **synchronously in the emitter's transaction** and must not raise (the bus catches +
+  logs). So a `notifications` row and an `activity_log` row commit atomically with the write that
+  produced them.
+- Consumers registered once in `app/wiring.py` (FastAPI factory + Celery app): `record_activity`
+  (M10) and `NotificationService.record` — both on `"*"`.
+- **Routing**: `settings["notifications.routes"]` is a per-event → `[channel]` matrix; an event
+  with no explicit route falls back to `notifications.default_channels` iff it is a
+  `HIGH_SIGNAL_EVENTS` member. `notifications.enabled = false` mutes all. 6 h `payload["dedup"]`
+  window.
+- **Delivery is out-of-band** — `record` only writes `pending` rows; a Beat loop
+  `deliver_notifications` (60 s) sends each via `integrations/notify/{telegram,discord,email_channel}`
+  (raw httpx, no SDK; typed `NotifyTransient/Permanent/Config` errors), moving the row
+  `sent` / `retrying` (exp. backoff `base·2^(n-1)`, cap 1 h) / `failed` (at `max_attempts`) /
+  `skipped` (channel unconfigured). Mirrors the M6 dispatcher (ADR-019/028); survives n8n downtime
+  and a process restart. The email channel receives a caller-built `GmailSendCtx` so
+  `integrations/notify` never imports `domains/email`.
+- `interview_scheduled` has no automatic emitter — it fires when the operator sets a thread's
+  sentiment to `interested` (`PATCH /threads/{id}`). Reply-parsing is a stretch (Q7).
+- **Workflow-level** alerts (an n8n workflow failed, a stage returned `failed`) stay in n8n's own
+  Telegram/Discord nodes — orchestration health, not a domain event.
+
+## 9b. Analytics, activity timeline & reports  — M10 as built `[ADR-032]`
+
+- **`activity_log`** — the event bus's 2nd consumer (`record_activity` on `"*"`), one row per
+  event. A lowercased `search` = `"title summary"` column with a **pg_trgm GIN index** backs
+  `GET /analytics/timeline` (ILIKE `%q%`, base64 `[occurred_at, id]` cursor). Avoids a UNION across
+  a dozen domain tables.
+- **`AnalyticsService`** — read-only; every dashboard number is a `COUNT`/`date_trunc` over the
+  live domain tables, so the dashboard and the tables cannot drift. `/dashboard/summary`,
+  `/analytics/{funnel,activity,discovery,research,queue,gmail,events}`. Delegates AI spend +
+  outreach funnel to the existing M3/M8 services.
+- **`reports`** (unique `(kind, period_key)`) + `pipelines/reporting.py` — daily/weekly/monthly
+  Markdown, idempotent upsert; new `daily-report:run` stage + Celery task +
+  `infra/n8n/30-daily-report.json` cron.
+- **CSV export** — `GET /analytics/export?dataset=…` streams via `csv.writer` + a re-used
+  `StringIO` (constant memory); 8 datasets.
 
 ---
 
@@ -409,6 +448,8 @@ tracking-free link max; unsubscribe/opt-out line; suppression list enforced at e
 | Sunday | **n8n** | weekly-analytics |
 | Every 2 min | **Celery Beat** | `drain_email_queue` — send due rows, respect caps/window/cooldown, promote cleared cooldowns, backoff retries (M6) |
 | Every 30 min | **Celery Beat** | `refresh_gmail_token` — refresh the access token ahead of expiry (M6); M8 adds Gmail watch renewal here |
+| Every 1 min | **Celery Beat** | `deliver_notifications` — send `pending`/`retrying` notification rows with exponential backoff (M9) |
+| Daily 06:30 | **n8n** | `30-daily-report` — `daily-report:run` → poll → alert on failure (M10) |
 | Every 30 min | **n8n** | `20-sending-monitor` — alert if `global_paused` or any `failed` rows (Beat does the work; n8n only watches) |
 | On demand | UI / CLI | any stage, via the same endpoints n8n uses |
 

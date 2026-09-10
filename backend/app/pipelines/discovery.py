@@ -13,6 +13,7 @@ from collections import Counter
 from sqlalchemy.orm import Session
 
 from app.core.discovery import ProfileSnapshot
+from app.core.events import INTERNSHIP_DISCOVERED, DomainEvent, publish
 from app.core.http import PoliteClient
 from app.core.logging import get_logger
 from app.domains.companies.enums import AI_DOMAINS, CompanyPriority
@@ -227,6 +228,23 @@ def _persist(
             if created:
                 totals["jobs_new"] += 1
                 local["jobs_new"] += 1
+                if "intern" in raw_job.title.lower():
+                    publish(
+                        DomainEvent(
+                            name=INTERNSHIP_DISCOVERED,
+                            title=f"Internship at {result.company.name}",
+                            summary=f"{raw_job.title} — {raw_job.location or 'location n/a'}",
+                            entity_type="company",
+                            entity_id=str(result.company.id),
+                            payload={
+                                "company": result.company.name,
+                                "job_title": raw_job.title,
+                                "job_url": raw_job.url,
+                                "dedup": f"internship:{raw_job.url}",
+                            },
+                        ),
+                        session,
+                    )
             else:
                 totals["skipped_dupe"] += 1
 
