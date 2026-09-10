@@ -443,6 +443,111 @@ auto-pause, and reply-aware pausing are M7/M8.
 
 ---
 
+## ADR-029 — Bulk Automation extends the M6 dispatcher; siblings serialize, never drop
+
+**Status:** Accepted (M7)
+
+**Context.** Bulk mode must schedule many emails responsibly (randomized timing, caps, one
+contact per company per cooldown) without a second sending loop and without ever discarding an
+email for cooldown (ADR-009). Bounces must feed suppression and, in bulk, trip a safety stop.
+
+**Decision.**
+- **No new loop.** Bulk mode is a *scheduling* concern: `POST /email-queue:bulk-enqueue` picks
+  every `approved` email draft with no live queue row and enqueues it in `bulk` mode. The M6 Beat
+  dispatcher sends them unchanged.
+- **`plan_slots`** (pure, in `domains/email/policy`) spreads N sends: from the next window open,
+  each `uniform(min_gap_seconds, max_gap_seconds)` after the last, rolling to the next window
+  when one closes, never exceeding the **warmup-effective** daily cap per local calendar day.
+  Seeded RNG → deterministic in tests. `dry_run` returns the projected timeline for the UI.
+- **Company serialization.** `enqueue` puts a row in `waiting_cooldown` when the company is
+  `queue_paused`, still inside its `cooldown_until` window, **or already has a live queue row**
+  (`company_serialize`). `promote_cooldown_rows` promotes **at most one** row per company and
+  only when that company has no `scheduled`/`sending` row — so siblings drain one per cooldown
+  window, automatically. Queue-count is conserved (a test asserts it).
+- **Mode resolution.** `sending.mode_overrides` (`{"company:<id>": …, "priority:dream": …}`)
+  wins over `sending.default_mode` (default `manual`).
+- **Bounce handling** (`domains/email/bounce.BounceService`, shared with M8): a bounce marks the
+  contact `bounced`, suppresses the address, cancels its non-terminal rows, and re-checks the
+  rolling bounce rate (`bounce_rate_window_hours`, `bounce_rate_min_sample`,
+  `bounce_rate_pause_threshold`) — over threshold ⇒ `sending.global_paused = true` + a
+  `sending_auto_paused` log. The dispatcher calls it for a permanent send failure that
+  `looks_like_bounce`.
+
+**Rationale.** Reusing the dispatcher keeps one code path for caps/window/suppression/idempotency
+(ADR-028). Serializing at enqueue + a one-per-company promotion cap is simpler and safer than
+computing a global send calendar up front, and it degrades gracefully if the operator adds rows
+mid-run.
+
+**Alternatives.** A dedicated bulk scheduler task computing a fixed calendar (rejected: brittle,
+duplicates dispatcher logic). Dropping cooldown-blocked siblings (rejected by ADR-009).
+
+**Consequences.** New settings (`sending.mode_overrides`, `sending.bounce_rate_window_hours`,
+`sending.bounce_rate_min_sample`), a `company_serialize` / `reply_pause` `cooldown_reason`
+vocabulary, `POST /email-queue:bulk-enqueue` + `/reorder`. No schema change (settings seed only,
+in migration `0009`).
+
+---
+
+## ADR-030 — Replies via polling; a shared queue↔thread state machine; follow-ups re-enter the queue
+
+**Status:** Accepted (M8)
+
+**Context.** Inbound replies must be detected, classified, and drive status + follow-up
+behaviour: a genuine reply stops the follow-up sequence and pauses the company's queue; OOO
+auto-replies must not; NDRs feed the bounce handler. Follow-ups fire on a timer when nothing came
+back. Everything must stay idempotent, resumable, and auditable.
+
+**Decision.**
+- **Ingestion = polling, not Pub/Sub (for v1).** `pipelines/reply_scan` (`reply-scan:run`,
+  n8n 15-min cron) reads from `gmail_sync_state.history_id` via `users.history.list`, falling back
+  to `users.messages.list q=replies.poll_query` the first time. Idempotent on
+  `inbound_messages.gmail_message_id`; resumable via the stored history id. Gmail `users.watch` +
+  Pub/Sub is a future optimisation behind the same `GmailClient` port.
+- **Threading.** The dispatcher's `mark_sent` also calls `ThreadService.record_outbound` →
+  upsert `threads` on `gmail_thread_id`, set `status = awaiting_reply`,
+  `next_followup_at = sent_at + followups.gap_days_1`. Inbound is matched by `gmail_thread_id`.
+- **Classification** (`domains/threads/classify`, rules first): `is_auto_reply` (OOO:
+  `Auto-Submitted` header, "automatic reply"), NDR (`mailer-daemon`/`postmaster`,
+  `X-Failed-Recipients`, "Delivery Status Notification"), then intent ∈ `{positive, question,
+  not_now, rejection, referral, other}`. `replies.classifier_llm_enabled` gates an optional cheap
+  LLM pass on ambiguous cases; it never overrides the auto-reply / NDR verdict. Offline echo
+  returns a deterministic stub.
+- **Reply-aware sequencing.** A genuine inbound → thread `replied` (`closed_reason=replied`,
+  `next_followup_at=null`); the originating queue row `sent → replied`; **every non-terminal
+  queue row for that company → `waiting_cooldown(reply_pause)`** (a `queue_paused_by_reply`
+  event). `reply_pause` rows are **never** auto-promoted — only `POST /threads/{id}/resume-queue`
+  (or `/cancel-queue`). A `reply_draft` outreach message is generated for
+  `positive`/`question`/`referral`, manual-send only.
+- **Follow-ups** (`pipelines/followups`, `followups:run`): threads `awaiting_reply` with
+  `next_followup_at ≤ now` and `followups_sent < max` → take the pre-generated `follow_up_{n}`
+  draft (M5 makes it; `generate_followup` is the fallback), auto-approve, **enqueue via the same
+  `EmailQueueService.enqueue`** (bulk/manual per company mode, `parent_message_id` set so the
+  dispatcher threads it into the original Gmail thread). `followups_sent += 1`;
+  `next_followup_at = now + gap_days_2` then `null`. A thread with `followups_sent ≥ max` and
+  `last_outbound_at < now - followups.close_grace_days` → `closed(max_followups)`, its cold row
+  `sent → closed`.
+- **`email_queue` transitions added:** `sent → replied`, `sent → closed`, and
+  `<non-terminal> → waiting_cooldown(reply_pause) → scheduled`. `mark_closed` allows a `sent` row
+  (unlike cancel).
+
+**Rationale.** Polling has no GCP-project dependency and the single-user volume is tiny; the port
+keeps Pub/Sub a drop-in later. Routing follow-ups back through `enqueue` means one set of
+caps/cooldown/suppression rules and free Gmail threading. Rules-first classification is
+debuggable and offline-testable; the LLM is advisory only, so a bad model call can never turn an
+OOO into a "genuine reply" that pauses a queue.
+
+**Alternatives.** Pub/Sub webhook now (rejected: infra weight for v1). A separate follow-up
+sender (rejected: duplicates the dispatcher). Auto-sending reply drafts (rejected: replies are
+high-stakes and cheap to review).
+
+**Consequences.** New tables `threads` + `inbound_messages` (migration `0009`), `reply_draft_v1`
+prompt, `pipelines/reply_scan` + `pipelines/followups` + their `/pipeline/stages/*:run`
+endpoints + Celery tasks + CLI, `/threads*` API, `GET /analytics/outreach`, n8n
+`20-reply-and-followups`, the Conversations UI. Pub/Sub, the intent-classifier LLM prompt, and
+richer analytics (weekly rollup) remain for later milestones.
+
+---
+
 ## ADR-013 — Both send modes first-class; Manual is default; Bulk behind an opt-in flag with guardrails
 
 **Status:** Accepted (user-confirmed)
@@ -763,7 +868,7 @@ Structured-output enforcement uses `response_format: json_object` + one bounded 
 |---|---|---|---|
 | Q1 | ~~Final contact-data compliance policy~~ **Resolved (M4, 2026-09-09):** privacy-first — public data only, provenance on everything, **no guessed emails ever used** (verified-or-public only), verify-before-send, suppression at write + send, opt-out line in every email, EU/UK `review_required` gate, 12-month retention for un-engaged contacts. See `docs/compliance.md` + ADR-012 (now Accepted). | M4 | ✅ done |
 | Q2 | ~~Use a **dedicated Google Workspace domain** for outreach instead of a personal Gmail?~~ **Resolved (M6):** yes — `GMAIL_SENDING_DOMAIN`; the connected account + `profile.from_email` are validated against it. Tokens are Fernet-encrypted at rest; the Beat dispatcher owns sending (ADR-007). See ADR-028. | M6 | ✅ done |
-| Q3 | Should bulk sending ever route through a transactional ESP (e.g. Resend/Postmark) instead of Gmail API, for deliverability + separation? Trade-off: replies then need inbox routing. | M7 | Keep Gmail for v1 (threading + replies are free); revisit if deliverability suffers. |
+| Q3 | ~~Route bulk sending through a transactional ESP instead of the Gmail API?~~ **Resolved (M7):** keep Gmail for v1 — threading + reply capture are free (ADR-029/030). Revisit only if deliverability suffers; the `GmailClient` port makes an ESP adapter additive. | M7 | ✅ done |
 | Q4 | ~~Paid enrichment (Hunter/Apollo)~~ **Resolved (M4):** ship `pattern` + MX/SMTP verification and a **fully functional Hunter.io** provider (disabled unless an API key is configured); Apollo stays a stub behind `EmailEnrichmentProvider`. Multiple providers → rank by confidence, keep all candidates with provenance. Pipeline stays provider-agnostic (ADR-026). | M4 | ✅ done |
 | Q5 | ~~Personalization-score threshold + rubric weights~~ **Resolved (M5):** threshold 70/100 with **one** automatic regeneration (failed checks fed back into the prompt, keep the higher score, flag `needs_review` if still low). Store both generations + scores + failure reasons for prompt eval. See ADR-027. | M5 | ✅ done |
 | Q6 | ~~News/context lookup for research~~ **Resolved (M3):** site fetch + tracked job descriptions + discovery `raw_payload` + optional Google News RSS (`ai.news_lookup_enabled`, no API key). Add a paid search API only if grounding proves weak. | M3 | ✅ done |

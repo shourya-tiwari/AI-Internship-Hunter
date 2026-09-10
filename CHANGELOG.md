@@ -8,6 +8,83 @@ no public release cadence yet; each milestone lands on `main` behind a PR.
 
 ## [Unreleased]
 
+### M8 — Reply detection, thread tracking, follow-up automation
+
+**Added**
+- **`domains/threads`** (ADR-030) — `threads` + `inbound_messages` (migration `0009`),
+  `ThreadService`:
+  - `record_outbound` (called by the dispatcher's `mark_sent`) upserts the thread on
+    `gmail_thread_id` and arms `next_followup_at = sent_at + followups.gap_days_1`.
+  - `ingest_inbound` is idempotent on `gmail_message_id`: classifies (rules-first), and for a
+    **genuine** reply marks the thread `replied`, pauses the company's queue, flips the
+    originating queue row `sent → replied`, and flags a reply draft. OOO auto-replies are
+    recorded, no pause; NDRs feed the bounce handler and close the thread.
+  - `classify` (`domains/threads/classify`): `is_auto_reply` (OOO), NDR (`mailer-daemon` /
+    `X-Failed-Recipients` / "Delivery Status Notification"), intent ∈ `{positive, question,
+    not_now, rejection, referral, other}`. `replies.classifier_llm_enabled` gates an optional
+    LLM refinement of ambiguous intents (advisory only).
+- **Gmail adapter** gains `get_profile` / `list_history` / `list_message_ids` / `get_message`
+  (still `httpx`, no SDK); `FakeGmailClient` gains an `inbox`.
+- **`pipelines/reply_scan`** (`reply-scan:run`) — polls Gmail from `gmail_sync_state.history_id`
+  (falls back to `messages.list q=replies.poll_query`), resumable, idempotent.
+- **`pipelines/followups`** (`followups:run`) — (1) drafts a reply for any `replied` thread that
+  lacks one; (2) for each `awaiting_reply` thread whose `next_followup_at` has come and that is
+  under `followups.max`, takes the pre-generated `follow_up_{n}` draft (generates it if missing),
+  auto-approves + **enqueues it through `EmailQueueService.enqueue`** (threaded into the original
+  Gmail thread via `parent_message_id`), advances the timer; (3) closes threads that exhausted
+  their follow-ups (`followups.close_grace_days`) — cold row `sent → closed`.
+- **`email_queue`** transitions: `sent → replied`, `sent → closed`,
+  `<non-terminal> → waiting_cooldown(reply_pause)` (never auto-promoted) `→ scheduled` via
+  `POST /threads/{id}/resume-queue`. New events: `bounced`, `replied`, `closed`,
+  `queue_paused_by_reply`, `resumed`, `followup_queued`.
+- **`generate_reply_draft`** / **`generate_followup`** (`pipelines/outreach_gen`) reusing the M3
+  LLM machinery; `reply_draft_v1` prompt + offline echo stub.
+- API: `GET /threads` (filters), `GET /threads/{id}` (interleaved outbound + inbound timeline +
+  `reply_draft_id`), `PATCH /threads/{id}`, `POST /threads/{id}/draft-reply` |
+  `/resume-queue` | `/cancel-queue`; `POST /pipeline/stages/reply-scan:run` | `followups:run`;
+  `GET /analytics/outreach` (`sent / delivered / bounced / replies / follow-ups`, reply & bounce
+  rates, `by_day`). Celery `workers.run_reply_scan` / `run_followups`;
+  `app.cli pipeline run reply-scan | followups`.
+- n8n `20-reply-and-followups.json` — 15-min cron → `reply-scan:run` → `followups:run` with poll
+  loops + a failure alert.
+- Frontend: **Conversations** page (`/conversations`) — thread list (status / sentiment / next
+  follow-up), a slide-over timeline (outbound + inbound interleaved), resume / cancel company
+  queue, "Draft a reply", and a 30-day analytics card.
+- New settings: `followups.close_grace_days`, `replies.poll_query`,
+  `replies.classifier_llm_enabled`.
+
+### M7 — Bulk Automation mode + company cooldown
+
+**Added**
+- **`plan_slots`** (`domains/email/policy`, pure, ADR-029) — spreads N sends across upcoming
+  windows: random `min_gap_seconds..max_gap_seconds` gaps, rolls to the next window on close,
+  never exceeds the **warmup-effective** daily cap per calendar day; seeded RNG → deterministic.
+- **`resolve_mode`** — `sending.mode_overrides` (`{"company:<id>": …, "priority:dream": …}`) wins
+  over `sending.default_mode`; `EmailQueueService.enqueue` now resolves the mode + priority per
+  company.
+- **Company serialization (ADR-009)** — `enqueue` defers a row to `waiting_cooldown` when the
+  company is `queue_paused`, still cooling, **or already has a live queue row**
+  (`company_serialize`). `promote_cooldown_rows` promotes **one** row per company and only when
+  it has no active send — siblings drain one per cooldown window, nothing dropped (a test asserts
+  queue-count conservation).
+- **`BounceService`** (`domains/email/bounce`) — a bounce marks the contact `bounced`,
+  suppresses the address, cancels its non-terminal rows, and re-checks the rolling bounce rate
+  (`sending.bounce_rate_window_hours` / `bounce_rate_min_sample` / `bounce_rate_pause_threshold`)
+  → over threshold trips `sending.global_paused` + a `sending_auto_paused` log. The dispatcher
+  calls it on a permanent send failure that `looks_like_bounce`.
+- API: `POST /email-queue:bulk-enqueue` (`{company_ids?, dry_run?}` — `dry_run` returns the
+  projected timeline for the UI preview), `POST /email-queue/reorder` (`{ordered_ids}` → ascending
+  priorities).
+- Frontend: **Bulk Automation** card on `/queue` — preview the projected schedule, then enqueue
+  every approved draft.
+- New settings: `sending.mode_overrides`, `sending.bounce_rate_window_hours`,
+  `sending.bounce_rate_min_sample` (migration `0009` seed only, no schema change).
+
+**Notes**
+- Bulk and Manual share the M6 dispatcher — one code path for caps / window / suppression /
+  idempotency. `send-now` still bypasses window/caps/cooldown but not global pause or suppression.
+- Reply ingestion is **polling**; Gmail `users.watch` + Pub/Sub is deferred behind the same port.
+
 ### M6 — Email queue + Gmail sending (Manual Approval mode)
 
 **Added**

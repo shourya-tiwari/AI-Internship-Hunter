@@ -30,7 +30,9 @@ from app.pipelines.service import PipelineService
 from app.workers.tasks import (
     run_contact_discovery_task,
     run_discovery_task,
+    run_followups_task,
     run_outreach_gen_task,
+    run_reply_scan_task,
     run_research_task,
 )
 
@@ -110,6 +112,40 @@ def run_outreach_gen_stage(
     run_outreach_gen_task.delay(
         str(run.id), payload.company_ids, payload.force, payload.correlation_id
     )
+    return Envelope(data=RunTriggerResponse(run_id=run.id, kind=run.kind, status=run.status))
+
+
+@router.post(
+    "/stages/reply-scan:run",
+    response_model=Envelope[RunTriggerResponse],
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def run_reply_scan_stage(
+    payload: RunStageRequest, principal: OwnerOrServiceDep, session: DbDep
+) -> Envelope[RunTriggerResponse]:
+    trigger = RunTrigger.N8N if principal.scope == "service" else RunTrigger.UI
+    run = PipelineService(session).create_run(
+        "reply-scan", trigger=trigger, correlation_id=payload.correlation_id
+    )
+    session.commit()
+    run_reply_scan_task.delay(str(run.id), payload.correlation_id)
+    return Envelope(data=RunTriggerResponse(run_id=run.id, kind=run.kind, status=run.status))
+
+
+@router.post(
+    "/stages/followups:run",
+    response_model=Envelope[RunTriggerResponse],
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def run_followups_stage(
+    payload: RunStageRequest, principal: OwnerOrServiceDep, session: DbDep
+) -> Envelope[RunTriggerResponse]:
+    trigger = RunTrigger.N8N if principal.scope == "service" else RunTrigger.UI
+    run = PipelineService(session).create_run(
+        "followups", trigger=trigger, correlation_id=payload.correlation_id
+    )
+    session.commit()
+    run_followups_task.delay(str(run.id), payload.correlation_id)
     return Envelope(data=RunTriggerResponse(run_id=run.id, kind=run.kind, status=run.status))
 
 

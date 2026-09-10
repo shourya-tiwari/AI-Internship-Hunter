@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+from datetime import UTC, datetime
+from email.utils import parseaddr
+from typing import Any
 from urllib.parse import urlencode
 
 import httpx
@@ -14,6 +19,8 @@ from app.integrations.gmail.base import (
     GmailClient,
     GmailPermanentError,
     GmailTransientError,
+    HistoryPage,
+    InboundMessage,
     OAuthTokenSet,
     OutgoingEmail,
     SentEmail,
@@ -23,7 +30,8 @@ logger = get_logger(__name__)
 
 _AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
 _TOKEN_URI = "https://oauth2.googleapis.com/token"  # noqa: S105 - endpoint URL, not a secret
-_SEND_URI = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+_API = "https://gmail.googleapis.com/gmail/v1/users/me"
+_SEND_URI = f"{_API}/messages/send"
 _USERINFO_URI = "https://openidconnect.googleapis.com/v1/userinfo"
 
 
@@ -125,3 +133,110 @@ class GoogleGmailClient(GmailClient):
         if resp.status_code == 429 or resp.status_code >= 500:
             raise GmailTransientError(f"gmail send {resp.status_code}: {resp.text[:300]}")
         raise GmailPermanentError(f"gmail send rejected {resp.status_code}: {resp.text[:300]}")
+
+    # -- inbox reads (M8) --------------------------------------------------
+    async def _get(self, access_token: str, path: str, params: dict[str, Any]) -> dict[str, Any]:
+        try:
+            async with httpx.AsyncClient(timeout=self._settings.gmail_http_timeout) as client:
+                resp = await client.get(
+                    f"{_API}{path}",
+                    headers={"Authorization": f"Bearer {access_token}"},
+                    params=params,
+                )
+        except httpx.HTTPError as exc:
+            raise GmailTransientError(f"gmail read unreachable: {exc}") from exc
+        if resp.status_code in (401, 403):
+            raise GmailAuthError(f"gmail read auth error {resp.status_code}: {resp.text[:200]}")
+        if resp.status_code == 429 or resp.status_code >= 500:
+            raise GmailTransientError(f"gmail read {resp.status_code}: {resp.text[:200]}")
+        if resp.status_code != 200:
+            raise GmailPermanentError(f"gmail read {resp.status_code}: {resp.text[:200]}")
+        data: dict[str, Any] = resp.json()
+        return data
+
+    async def get_profile(self, access_token: str) -> dict[str, str]:
+        data = await self._get(access_token, "/profile", {})
+        return {k: str(v) for k, v in data.items()}
+
+    async def list_history(self, access_token: str, start_history_id: str) -> HistoryPage:
+        message_ids: list[str] = []
+        page_token: str | None = None
+        new_history_id: str | None = start_history_id
+        while True:
+            params: dict[str, Any] = {
+                "startHistoryId": start_history_id,
+                "historyTypes": "messageAdded",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            data = await self._get(access_token, "/history", params)
+            new_history_id = str(data.get("historyId") or new_history_id)
+            for entry in data.get("history", []):
+                for added in entry.get("messagesAdded", []):
+                    mid = added.get("message", {}).get("id")
+                    if mid:
+                        message_ids.append(str(mid))
+            page_token = data.get("nextPageToken")
+            if not page_token:
+                break
+        return HistoryPage(
+            message_ids=list(dict.fromkeys(message_ids)), new_history_id=new_history_id
+        )
+
+    async def list_message_ids(
+        self, access_token: str, query: str, *, max_results: int = 50
+    ) -> list[str]:
+        data = await self._get(access_token, "/messages", {"q": query, "maxResults": max_results})
+        return [str(m["id"]) for m in data.get("messages", [])]
+
+    async def get_message(self, access_token: str, message_id: str) -> InboundMessage:
+        data = await self._get(access_token, f"/messages/{message_id}", {"format": "full"})
+        return _parse_message(data)
+
+
+def _b64url_decode(raw: str) -> bytes:
+    pad = "=" * (-len(raw) % 4)
+    try:
+        return base64.urlsafe_b64decode(raw + pad)
+    except (binascii.Error, ValueError):
+        return b""
+
+
+def _extract_body(payload: dict[str, Any]) -> str:
+    mime = payload.get("mimeType", "")
+    body = payload.get("body", {})
+    if mime == "text/plain" and body.get("data"):
+        return _b64url_decode(body["data"]).decode("utf-8", "replace")
+    for part in payload.get("parts", []):
+        text = _extract_body(part)
+        if text:
+            return text
+    # fall back to any html-stripped-ish content
+    if mime == "text/html" and body.get("data"):
+        html = _b64url_decode(body["data"]).decode("utf-8", "replace")
+        return html
+    return ""
+
+
+def _parse_message(data: dict[str, Any]) -> InboundMessage:
+    payload = data.get("payload", {})
+    headers = {
+        str(h.get("name", "")).lower(): str(h.get("value", "")) for h in payload.get("headers", [])
+    }
+    name, addr = parseaddr(headers.get("from", ""))
+    internal = data.get("internalDate")
+    received = (
+        datetime.fromtimestamp(int(internal) / 1000, tz=UTC) if internal else datetime.now(UTC)
+    )
+    return InboundMessage(
+        gmail_message_id=str(data["id"]),
+        gmail_thread_id=str(data.get("threadId", "")),
+        from_email=addr.lower(),
+        from_name=name,
+        subject=headers.get("subject", ""),
+        snippet=str(data.get("snippet", "")),
+        body_text=_extract_body(payload)[:20000],
+        received_at=received,
+        headers=headers,
+        label_ids=[str(x) for x in data.get("labelIds", [])],
+    )

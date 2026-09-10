@@ -16,6 +16,7 @@ from app.domains.profile.models import Profile
 from app.domains.research.models import CompanyResearch, CompanyResearchVersion
 from app.domains.settings.models import Setting
 from app.domains.suppression.models import SuppressionEntry
+from app.domains.threads.models import InboundMessage, Thread
 from app.pipelines.models import PipelineRun, StageRun
 
 __all__ = [
@@ -28,6 +29,7 @@ __all__ = [
     "EmailEvent",
     "EmailQueue",
     "GmailSyncState",
+    "InboundMessage",
     "Job",
     "LlmCall",
     "OAuthToken",
@@ -38,4 +40,5 @@ __all__ = [
     "Setting",
     "StageRun",
     "SuppressionEntry",
+    "Thread",
 ]

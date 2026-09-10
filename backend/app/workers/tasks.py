@@ -146,6 +146,54 @@ def run_outreach_gen_task(
     return {"ok": True, "stats": stats}
 
 
+@celery_app.task(name="workers.run_reply_scan")  # type: ignore[untyped-decorator]
+def run_reply_scan_task(run_id: str, correlation_id: str | None = None) -> dict[str, Any]:
+    """Poll Gmail for inbound replies (M8)."""
+    from app.pipelines.models import PipelineRun
+    from app.pipelines.reply_scan import run_reply_scan_sync
+
+    bind_correlation_id(correlation_id)
+    with session_factory() as session:
+        run = session.get(PipelineRun, uuid.UUID(run_id))
+        if run is None:
+            logger.warning("reply_scan_run_missing", run_id=run_id)
+            return {"ok": False, "reason": "run not found"}
+        try:
+            stats = run_reply_scan_sync(session, run)
+        except Exception as exc:
+            from app.pipelines.base import RunTracker
+
+            RunTracker(session, run).fail(f"{type(exc).__name__}: {exc}")
+            session.commit()
+            raise
+    logger.info("reply_scan_done", run_id=run_id)
+    return {"ok": True, "stats": stats}
+
+
+@celery_app.task(name="workers.run_followups")  # type: ignore[untyped-decorator]
+def run_followups_task(run_id: str, correlation_id: str | None = None) -> dict[str, Any]:
+    """Draft replies, schedule due follow-ups, close exhausted threads (M8)."""
+    from app.pipelines.followups import run_followups_sync
+    from app.pipelines.models import PipelineRun
+
+    bind_correlation_id(correlation_id)
+    with session_factory() as session:
+        run = session.get(PipelineRun, uuid.UUID(run_id))
+        if run is None:
+            logger.warning("followups_run_missing", run_id=run_id)
+            return {"ok": False, "reason": "run not found"}
+        try:
+            stats = run_followups_sync(session, run)
+        except Exception as exc:
+            from app.pipelines.base import RunTracker
+
+            RunTracker(session, run).fail(f"{type(exc).__name__}: {exc}")
+            session.commit()
+            raise
+    logger.info("followups_done", run_id=run_id)
+    return {"ok": True, "stats": stats}
+
+
 @celery_app.task(name="workers.run_research")  # type: ignore[untyped-decorator]
 def run_research_task(
     run_id: str,

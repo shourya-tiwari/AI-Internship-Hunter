@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -18,15 +18,17 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.pagination import PageParams, list_envelope
 from app.core.responses import Envelope, ListEnvelope
-from app.core.security import Principal, require_owner
+from app.core.security import Principal, require_owner, require_owner_or_service
 from app.domains.email.enums import QueueStatus, SendMode
 from app.domains.email.oauth_service import OAuthTokenService
 from app.domains.email.repository import QueueFilters
 from app.domains.email.schemas import (
+    BulkEnqueueRequest,
     CancelRequest,
     EmailQueueDetail,
     EmailQueueRead,
     QueueStatusSummary,
+    ReorderRequest,
     RescheduleRequest,
 )
 from app.domains.email.service import EmailQueueService
@@ -36,6 +38,7 @@ router = APIRouter(prefix="/email-queue", tags=["email-queue"])
 
 DbDep = Annotated[Session, Depends(get_db)]
 OwnerDep = Annotated[Principal, Depends(require_owner)]
+OwnerOrServiceDep = Annotated[Principal, Depends(require_owner_or_service)]
 PageDep = Annotated[PageParams, Depends(PageParams.as_dependency)]
 
 
@@ -62,7 +65,7 @@ def list_queue(
     filters: Annotated[QueueFilters, Depends(_filters)],
     params: PageDep,
 ) -> ListEnvelope[EmailQueueRead]:
-    items, meta = EmailQueueService(session).list(filters, params)
+    items, meta = EmailQueueService(session).list_rows(filters, params)
     return list_envelope(items, meta)
 
 
@@ -88,6 +91,29 @@ def resume_sending(_: OwnerDep, session: DbDep) -> Envelope[QueueStatusSummary]:
     session.commit()
     drain_email_queue.delay()
     return Envelope(data=svc.status_summary(gmail_connected=connected))
+
+
+@router.post("/bulk-enqueue", response_model=Envelope[dict[str, Any]])
+def bulk_enqueue(
+    payload: BulkEnqueueRequest, principal: OwnerOrServiceDep, session: DbDep
+) -> Envelope[dict[str, Any]]:
+    """Bulk Automation mode: enqueue every eligible `approved` email draft with a
+    spread schedule. `dry_run` returns the projected timeline without writing."""
+    result = EmailQueueService(session).bulk_enqueue(
+        company_ids=payload.company_ids, dry_run=payload.dry_run
+    )
+    if not payload.dry_run:
+        session.commit()
+        drain_email_queue.delay()
+    return Envelope(data=result)
+
+
+@router.post("/reorder", response_model=Envelope[list[EmailQueueRead]])
+def reorder_queue(
+    payload: ReorderRequest, _: OwnerDep, session: DbDep
+) -> Envelope[list[EmailQueueRead]]:
+    rows = EmailQueueService(session).reorder(payload.ordered_ids)
+    return Envelope(data=[EmailQueueRead.model_validate(r, from_attributes=True) for r in rows])
 
 
 @router.get("/{queue_id}", response_model=Envelope[EmailQueueDetail])

@@ -245,6 +245,66 @@ const TABS: { key: QueueStatus | "active" | "all"; label: string }[] = [
   { key: "all", label: "All" },
 ];
 
+function BulkEnqueueCard({ onDone }: { onDone: () => void }) {
+  const { token } = useAuth();
+  const [preview, setPreview] = useState<Awaited<
+    ReturnType<typeof emailQueueApi.bulkEnqueue>
+  > | null>(null);
+
+  const dry = useMutation({
+    mutationFn: () => emailQueueApi.bulkEnqueue(token, true),
+    onSuccess: setPreview,
+  });
+  const run = useMutation({
+    mutationFn: () => emailQueueApi.bulkEnqueue(token, false),
+    onSuccess: () => {
+      setPreview(null);
+      onDone();
+    },
+  });
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between">
+        <CardTitle>Bulk Automation</CardTitle>
+        <Button variant="outline" onClick={() => dry.mutate()} disabled={dry.isPending}>
+          Preview schedule
+        </Button>
+      </div>
+      {preview ? (
+        <div className="mt-2 space-y-2 text-sm">
+          <p className="text-muted-foreground">
+            {preview.selected} approved draft(s): {preview.scheduled} scheduled, {preview.deferred}{" "}
+            waiting (company cooldown / serialization).
+          </p>
+          <ul className="max-h-40 space-y-0.5 overflow-y-auto text-xs">
+            {preview.preview.map((p) => (
+              <li key={p.outreach_message_id}>
+                {new Date(p.scheduled_for).toLocaleString()} — {p.status}
+                {p.cooldown_reason ? ` (${p.cooldown_reason})` : ""}
+              </li>
+            ))}
+          </ul>
+          <div className="flex gap-2">
+            <Button onClick={() => run.mutate()} disabled={run.isPending}>
+              {run.isPending ? "Enqueuing…" : "Enqueue all"}
+            </Button>
+            <Button variant="outline" onClick={() => setPreview(null)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Enqueue every <strong>approved</strong> email draft with a spread schedule (random gaps,
+          caps, one active send per company). Per-company / per-priority mode overrides live in
+          <code> settings → sending.mode_overrides</code>.
+        </p>
+      )}
+    </Card>
+  );
+}
+
 export default function QueuePage() {
   const { token } = useAuth();
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("active");
@@ -272,6 +332,7 @@ export default function QueuePage() {
       <div className="mb-6 grid gap-4 md:grid-cols-2">
         <StatusPanel />
         <GmailCard />
+        <BulkEnqueueCard onDone={() => void rows.refetch()} />
       </div>
 
       <nav className="mb-3 flex gap-4 border-b border-border text-sm">

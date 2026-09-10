@@ -331,18 +331,23 @@ clears them.
     commit mean a redelivered task never re-sends.
 - **`send-now`**: `force_send=true`, `scheduled_for=now` → the dispatcher skips window/caps/
   cooldown for that row but still honours global pause + suppression.
-- **Bulk mode scheduling** *(M7)*: on enqueue, spread `scheduled_for` across the next window(s)
-  with
-  randomized gaps (min/max configurable), respecting per-company cooldown so only one contact per
-  company is scheduled per cooldown period; the rest sit in `waiting_cooldown`.
-- **Company cooldown** `[ADR-009]`: `companies.cooldown_until`. Emails are **never dropped** for
-  cooldown — only re-queued. After a send, `cooldown_until = now + cooldown_days`.
-- **Reply-aware sequencing**: any inbound message on a company thread → all that company's
-  non-terminal queue rows move to `waiting_cooldown` with `cooldown_reason = "reply_pause"` and a
-  notification asks the user to *resume* or *cancel* the remaining queue.
-- **Bounce / spam auto-pause**: bounce webhook or Gmail delivery error → mark contact
-  `email_status = bounced`, add to suppression list, and if bounce-rate over a rolling window
-  exceeds threshold, set global `paused = true` and notify.
+- **Bulk mode** *(M7, ADR-029)*: `POST /email-queue:bulk-enqueue` picks every `approved` email
+  draft with no live queue row and enqueues it in `bulk` mode. `plan_slots` (pure) spreads
+  `scheduled_for` — random `min_gap_seconds..max_gap_seconds` gaps, rolls to the next window,
+  never over the warmup-effective daily cap per day. `dry_run` returns the projected timeline.
+  Same Beat dispatcher sends them — no second loop. `resolve_mode` picks bulk/manual per company
+  via `sending.mode_overrides`.
+- **Company cooldown / serialization** `[ADR-009]`: `enqueue` defers a row to `waiting_cooldown`
+  when the company is cooling, `queue_paused`, or **already has a live queue row**
+  (`company_serialize`). `promote_cooldown_rows` promotes **one** row per company and only when it
+  has no active send — siblings drain one per cooldown window, **nothing dropped**. After a send,
+  `companies.cooldown_until = now + per_company_cooldown_days`.
+- **Reply-aware sequencing** *(M8, ADR-030)*: a genuine inbound → all that company's non-terminal
+  queue rows → `waiting_cooldown(reply_pause)` (a `queue_paused_by_reply` event; M9 delivers the
+  notification). `reply_pause` rows are never auto-promoted — only `POST /threads/{id}/resume-queue`.
+- **Bounce / complaint** *(M7, `BounceService`)*: a bounce (permanent Gmail send failure that
+  `looks_like_bounce`, or an M8 NDR) → contact `email_status = bounced` + suppression + cancel its
+  non-terminal rows; rolling bounce-rate (`sending.bounce_rate_*`) over threshold → global pause.
 - **Safety limits** (all in `settings`): `daily_cap`, `hourly_cap`, `per_company_cooldown_days`,
   `sending_window`, `min_gap_seconds` / `max_gap_seconds`, `warmup_schedule`, `global_paused`.
 
@@ -353,22 +358,33 @@ tracking-free link max; unsubscribe/opt-out line; suppression list enforced at e
 
 ---
 
-## 8. Replies & follow-ups
+## 8. Replies & follow-ups  `[ADR-030]` — M8 as built
 
-- **Ingestion**: Gmail `users.watch` → Pub/Sub → `POST /webhooks/gmail` → enqueue
-  `sync_gmail_history` (Celery). Falls back to polling `history.list` every N min if Pub/Sub is
-  unavailable. Watch is renewed by Beat (expires ~7 days).
-- **Threading**: match inbound `threadId` to `email_queue.gmail_thread_id` → resolve company +
-  contact → upsert `threads` + `inbound_messages`.
-- **Classification**: cheap LLM (or rules first) → `intent ∈ {positive, interested, question,
-  not_now, rejection, auto_reply, referral, other}` + `is_auto_reply`. Out-of-office never counts
-  as a real reply (no queue pause, follow-up timer unaffected).
-- **Follow-up automation**: `followups` stage schedules `follow_up_1` / `follow_up_2` at
-  configurable intervals **only if** no genuine inbound reply and `followups_sent < max`. A real
-  reply sets thread `replied` and stops the sequence. Generated follow-ups re-enter `email_queue`.
-- **Reply draft**: on `positive`/`question`, generate a contextual draft (loads prior thread +
-  research + contact history) into `outreach_messages` as type `reply_draft`, status `draft`,
-  surfaced for manual send only.
+- **Ingestion = polling** (`pipelines/reply_scan`, `reply-scan:run`, n8n 15-min cron). Reads
+  from `gmail_sync_state.history_id` via `users.history.list`, falling back to
+  `users.messages.list q=replies.poll_query` the first time. Idempotent on
+  `inbound_messages.gmail_message_id`, resumable via the stored history id. Gmail `users.watch` +
+  Pub/Sub is a future optimisation behind the same `GmailClient` port (no webhook yet).
+- **Threading**: the dispatcher's `mark_sent` calls `ThreadService.record_outbound` → upsert
+  `threads` on `gmail_thread_id`, `status = awaiting_reply`,
+  `next_followup_at = sent_at + followups.gap_days_1`. Inbound is matched by `gmail_thread_id`.
+- **Classification** (`domains/threads/classify`, rules first): `is_auto_reply` (OOO:
+  `Auto-Submitted` header, "automatic reply"), NDR (`mailer-daemon` / `X-Failed-Recipients` /
+  "Delivery Status Notification" → `BounceService`), then `intent ∈ {positive, question, not_now,
+  rejection, referral, other}`. `replies.classifier_llm_enabled` gates an *advisory* LLM pass;
+  it never overrides the auto-reply / NDR verdict. OOO never counts as a real reply.
+- **Genuine reply** → thread `replied` (`closed_reason=replied`, `next_followup_at=null`),
+  originating queue row `sent → replied`, the company's queue paused (§7), a `reply_draft`
+  generated for `positive`/`question`/`referral` (manual send only).
+- **Follow-ups** (`pipelines/followups`, `followups:run`): threads `awaiting_reply` with
+  `next_followup_at ≤ now` and `followups_sent < max` → take the pre-generated `follow_up_{n}`
+  draft (`generate_followup` is the fallback), auto-approve, **enqueue via
+  `EmailQueueService.enqueue`** with `parent_message_id` (the dispatcher threads it into the
+  original Gmail thread). `followups_sent += 1`; `next_followup_at = now + gap_days_2` then `null`.
+  A thread with `followups_sent ≥ max` and `last_outbound_at < now - close_grace_days` →
+  `closed(max_followups)`, cold row `sent → closed`.
+- **Analytics**: `GET /analytics/outreach` (`days`) aggregates `email_events` + `threads` +
+  `inbound_messages` → sent / delivered / bounced / replies / follow-ups + rates + `by_day`.
 
 ---
 
@@ -389,7 +405,7 @@ tracking-free link max; unsubscribe/opt-out line; suppression list enforced at e
 | Cadence | Owner | Job |
 |---|---|---|
 | Daily 09:00 | **n8n** | discovery → (research → contact-discovery → outreach-gen) → daily-report |
-| Every ~15 min | **n8n** | reply-scan (if Pub/Sub disabled), followups sweep |
+| Every 15 min | **n8n** | `20-reply-and-followups` — `reply-scan:run` → `followups:run` (polling; M8) |
 | Sunday | **n8n** | weekly-analytics |
 | Every 2 min | **Celery Beat** | `drain_email_queue` — send due rows, respect caps/window/cooldown, promote cleared cooldowns, backoff retries (M6) |
 | Every 30 min | **Celery Beat** | `refresh_gmail_token` — refresh the access token ahead of expiry (M6); M8 adds Gmail watch renewal here |

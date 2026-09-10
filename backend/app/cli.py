@@ -53,7 +53,14 @@ def db_current() -> None:
     command.current(Config("alembic.ini"))
 
 
-_STAGES = ("discovery", "research", "contact-discovery", "outreach-gen")
+_STAGES = (
+    "discovery",
+    "research",
+    "contact-discovery",
+    "outreach-gen",
+    "reply-scan",
+    "followups",
+)
 
 
 @pipeline_app.command("list")
@@ -121,7 +128,7 @@ def pipeline_run(
             )
             session.commit()
             stats = run_contact_discovery_sync(session, run, company_ids=ids, force=force)
-    else:
+    elif stage == "outreach-gen":
         from app.pipelines.outreach_gen import OUTREACH_GEN_KIND, run_outreach_gen_sync
 
         with session_scope() as session:
@@ -130,6 +137,24 @@ def pipeline_run(
             )
             session.commit()
             stats = run_outreach_gen_sync(session, run, company_ids=ids, force=force)
+    elif stage == "reply-scan":
+        from app.pipelines.reply_scan import REPLY_SCAN_KIND, run_reply_scan_sync
+
+        with session_scope() as session:
+            run = PipelineRunRepository(session).create(
+                kind=REPLY_SCAN_KIND, trigger=RunTrigger.CLI.value, correlation_id=None
+            )
+            session.commit()
+            stats = run_reply_scan_sync(session, run)
+    else:
+        from app.pipelines.followups import FOLLOWUPS_KIND, run_followups_sync
+
+        with session_scope() as session:
+            run = PipelineRunRepository(session).create(
+                kind=FOLLOWUPS_KIND, trigger=RunTrigger.CLI.value, correlation_id=None
+            )
+            session.commit()
+            stats = run_followups_sync(session, run)
 
     typer.echo(json.dumps({"run_id": str(run.id), **stats}, indent=2, default=str))
 

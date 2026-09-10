@@ -6,22 +6,28 @@ from enum import StrEnum
 
 
 class QueueStatus(StrEnum):
-    WAITING_APPROVAL = "waiting_approval"  # reserved for bulk mode (M7)
+    WAITING_APPROVAL = "waiting_approval"  # reserved for a future queue-level approval step
     WAITING_COOLDOWN = "waiting_cooldown"
     SCHEDULED = "scheduled"
     SENDING = "sending"
     SENT = "sent"
     FAILED = "failed"
     CANCELLED = "cancelled"
-    # driven by M8 (reply detection) - present so the enum is stable
-    REPLIED = "replied"
+    REPLIED = "replied"  # a genuine inbound reply landed on this row's thread (M8)
     FOLLOWUP_DUE = "followup_due"
-    CLOSED = "closed"
+    CLOSED = "closed"  # max follow-ups reached with no reply (M8)
 
 
 class SendMode(StrEnum):
     MANUAL = "manual"
-    BULK = "bulk"  # M7
+    BULK = "bulk"
+
+
+#: reasons a row sits in ``waiting_cooldown``
+COOLDOWN_COMPANY = "company_cooldown"
+COOLDOWN_SERIALIZE = "company_serialize"  # a sibling for the same company is still live
+COOLDOWN_QUEUE_PAUSED = "queue_paused"
+COOLDOWN_REPLY_PAUSE = "reply_pause"  # the company got a genuine reply (M8)
 
 
 #: rows the dispatcher will pick up
@@ -56,3 +62,10 @@ class EventType(StrEnum):
     CANCELLED = "cancelled"
     RESCHEDULED = "rescheduled"
     SUPPRESSED = "suppressed"
+    # M7 / M8
+    BOUNCED = "bounced"
+    REPLIED = "replied"
+    CLOSED = "closed"
+    QUEUE_PAUSED_BY_REPLY = "queue_paused_by_reply"
+    RESUMED = "resumed"
+    FOLLOWUP_QUEUED = "followup_queued"

@@ -237,8 +237,10 @@ rows. Every state change appends an `email_events` row.
 | GET | `/email-queue/status` | 🔒 **[M6]** `{ global_paused, sent_today, daily_cap, effective_daily_cap (warmup), sent_this_hour, hourly_cap, window, within_window, next_send_at, gmail_connected, counts_by_status }` |
 | POST | `/email-queue:pause` | 🔒 **[M6] global emergency stop** — sets `settings.sending.global_paused=true`; the dispatcher sends nothing (even `send-now` rows) |
 | POST | `/email-queue:resume` | 🔒 **[M6]** clears the pause and nudges the dispatcher |
+| POST | `/email-queue:bulk-enqueue` | 🔒/⚙️ **[M7]** `{ company_ids?, dry_run? }` — Bulk Automation: enqueue every `approved` email draft with no live queue row, spreading `scheduled_for` (random gaps, caps, one active send per company). `dry_run` returns `{ selected, scheduled, deferred, preview[] }` without writing. |
+| POST | `/email-queue/reorder` | 🔒 **[M7]** `{ ordered_ids }` → assign ascending priorities (10, 20, …) |
 | GET | `/email-queue/{id}` | 🔒 **[M6]** the row + `events[]` (full audit trail) + `message` snapshot (subject/body/resume_key/score) |
-| POST | `/email-queue/{id}/approve` | 🔒 **[M6]** `waiting_approval → scheduled` (reserved for bulk M7); `200` no-op if already `scheduled`, `409` otherwise |
+| POST | `/email-queue/{id}/approve` | 🔒 **[M6]** `waiting_approval → scheduled`; `200` no-op if already `scheduled`, `409` otherwise |
 | POST | `/email-queue/{id}/send-now` | 🔒 **[M6]** `force_send=true`, `scheduled_for=now` → dispatcher skips window/caps/cooldown for this row. `409` if `sending`/`sent`/`cancelled`. Still honours **global pause + suppression**. |
 | POST | `/email-queue/{id}/retry` | 🔒 **[M6]** `failed → scheduled` (attempts reset); `409` if not `failed` |
 | POST | `/email-queue/{id}/cancel` | 🔒 **[M6]** `{ reason? }` → `cancelled` (any non-terminal state); also rejects the outreach message |
@@ -251,14 +253,18 @@ the token exchange is always authenticated.
 
 ### 4.7 Threads & replies
 
+Threads are created by the dispatcher on send; inbound is ingested by
+`POST /pipeline/stages/reply-scan:run` (§4.11, polling — no webhook in M8). A genuine reply
+pauses the company's queue automatically; follow-ups are scheduled by `followups:run`.
+
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/threads` | 🔒 filters: `status`, `sentiment`, `company_id`, `followup_due_before` |
-| GET | `/threads/{id}` | 🔒 full message history (outbound + inbound), research context link |
-| PATCH | `/threads/{id}` | 🔒 `{ status?, sentiment?, max_followups?, next_followup_at? }` |
-| POST | `/threads/{id}/draft-reply` | 🔒 generate contextual reply draft → `outreach_messages` type `reply_draft` |
-| POST | `/threads/{id}/resume-queue` | 🔒 after a reply pause: move that company's `waiting_cooldown(reply_pause)` rows back to `scheduled` |
-| POST | `/threads/{id}/cancel-queue` | 🔒 cancel that company's remaining queued outreach |
+| GET | `/threads` | 🔒 **[M8]** filters: `status`, `sentiment`, `company_id`, `followup_due_before`; `sort` (`-updated_at`, `next_followup_at`, …); paginate |
+| GET | `/threads/{id}` | 🔒 **[M8]** the thread + `timeline[]` (outbound queue rows + inbound messages, interleaved by time) + `reply_draft_id` |
+| PATCH | `/threads/{id}` | 🔒 **[M8]** `{ status?, sentiment?, max_followups?, next_followup_at? }` |
+| POST | `/threads/{id}/draft-reply` | 🔒 **[M8]** generate a contextual reply draft (LLM) → `outreach_messages` type `reply_draft`, `status='draft'` (manual send only) |
+| POST | `/threads/{id}/resume-queue` | 🔒 **[M8]** move that company's `waiting_cooldown(reply_pause)` rows back to `scheduled`; returns `{ thread, affected }` |
+| POST | `/threads/{id}/cancel-queue` | 🔒 **[M8]** cancel that company's remaining non-terminal queue rows |
 
 ### 4.8 Applications (pipeline board) — **deferred (ADR-022)**
 
@@ -281,6 +287,7 @@ Not built in M1. The `applications` table and these endpoints land in a later mi
 | GET | `/reports/daily` | 🔒 `?date=2026-09-06` → `{ stats, rendered_md }` |
 | GET | `/reports/weekly` | 🔒 `?week=2026-W36` |
 | GET | `/analytics/ai-spend` | 🔒 **[M3]** `{ month, budget_usd, spent_usd, remaining_usd, exceeded, calls, by_purpose[], by_day[] }` — current UTC month, non-`failed` `llm_calls` only |
+| GET | `/analytics/outreach` | 🔒 **[M8]** `?days=30` → `{ sent, delivered, bounced, replies, threads_replied, followups_sent, reply_rate, bounce_rate, follow_up_rate, by_day[] }` from `email_events` + `threads` + `inbound_messages` |
 
 **`/dashboard/summary` shape**
 
@@ -334,6 +341,8 @@ per-provider config), `contacts` (people/enrichment providers, verification mode
 | POST | `/pipeline/stages/research:run` | ⚙️/🔒 **[M3]** start research. Body `params` accepts `company_ids?` (list; default = new/stale) and `force?`. `202` + `{ run_id, kind: "research", status }`. Stats: `{ companies_selected, researched, cached, failed, cost_usd, month_to_date_usd, budget_remaining_usd, halted? }`. |
 | POST | `/pipeline/stages/contact-discovery:run` | ⚙️/🔒 **[M4]** `params.company_ids?` (default = `researched`/`contact_pending`), `force?`. Stats: `{ companies_selected, candidates_found, contacts_new, emails_verified, review_required }`. |
 | POST | `/pipeline/stages/outreach-gen:run` | ⚙️/🔒 **[M5]** `params.company_ids?` (default = `ready`), `force?`. Generates cold email + LinkedIn request + 2 follow-ups per `ready` company with a verified engineering decision-maker; regenerates a sub-threshold draft once. Stats: `{ companies_selected, messages_generated, needs_review, cost_usd, month_to_date_usd, budget_remaining_usd, halted? }`. |
+| POST | `/pipeline/stages/reply-scan:run` | ⚙️/🔒 **[M8]** poll Gmail for inbound replies (from `gmail_sync_state.history_id`, fallback `messages.list`). Idempotent + resumable. Stats: `{ messages_scanned, genuine_replies, auto_replies, bounces, already_seen, queue_rows_paused, draft_worthy }`. |
+| POST | `/pipeline/stages/followups:run` | ⚙️/🔒 **[M8]** draft replies for `replied` threads, enqueue due follow-ups, close exhausted threads. Stats: `{ reply_drafts, followups_queued, threads_closed }`. |
 
 Future stages add their own explicit `POST /pipeline/stages/<stage>:run` route in the milestone
 that builds them; an unknown stage is `404`.

@@ -326,7 +326,7 @@ audited. Manual mode is the default.
 
 ---
 
-### M7 — Bulk Automation mode + company cooldown
+### M7 — Bulk Automation mode + company cooldown  — ✅ done (`feat/m7-m8-automation-followups`)
 **Goal:** opt-in bulk outreach that schedules many emails responsibly — randomized timing, caps,
 one contact per company per cooldown, never dropping anything.
 
@@ -344,18 +344,29 @@ one contact per company per cooldown, never dropping anything.
 
 **Dependencies:** M6.
 
+**Delivered as built** (ADR-029)
+- Pure `plan_slots` scheduler, `resolve_mode` (`sending.mode_overrides`), company serialization in
+  `enqueue` + one-per-company `promote_cooldown_rows`, `BounceService` (suppress + cancel +
+  rolling-rate auto-pause), `POST /email-queue:bulk-enqueue` (+ `dry_run` preview) + `/reorder`,
+  the Bulk Automation card on `/queue`. Bulk reuses the M6 Beat dispatcher — no second loop.
+- **Q3 resolved:** keep the Gmail API for v1 (threading + replies are free).
+
 **Completion criteria**
-- Bulk-enqueue 20 contacts across 8 companies → sends are randomized, within caps, one per
-  company per cooldown window; the rest sit in `waiting_cooldown` and later promote automatically.
-- Simulated bounce adds suppression and (over threshold) triggers auto-pause.
-- Emergency stop halts a bulk run mid-flight; resume picks up where it left off.
-- No email is ever dropped due to cooldown (assert queue count conservation).
+- ☑ Bulk-enqueue across companies → sends spread with random gaps, within caps, one active send
+  per company; siblings sit in `waiting_cooldown(company_serialize)` and auto-promote one per
+  window (`test_bulk_enqueue_spreads_and_serializes_siblings`, `test_bulk_scheduler`).
+- ☑ Simulated bounce → contact `bounced` + suppression + rows cancelled
+  (`test_bounce_suppresses_cancels_and_marks_contact`); rolling rate over threshold → global
+  pause (`test_rolling_bounce_rate_trips_global_pause`).
+- ☑ Emergency stop halts the dispatcher immediately (M6, retained); resume nudges it.
+- ☑ **No email dropped for cooldown** — `test_queue_count_conserved_across_promotion` asserts
+  the queue-row count is unchanged across a send + promotion cycle.
 
 ---
 
 ## Phase H — Replies & follow-ups
 
-### M8 — Reply detection, thread tracking, follow-up automation
+### M8 — Reply detection, thread tracking, follow-up automation  — ✅ done (`feat/m7-m8-automation-followups`)
 **Goal:** inbound replies are detected, classified, and drive status + follow-up behavior;
 follow-ups stop on a real reply; a company reply pauses that company's queue.
 
@@ -374,15 +385,30 @@ follow-ups stop on a real reply; a company reply pauses that company's queue.
 - n8n: 15-min `reply-scan` (if Pub/Sub off) + `followups` sweep.
 - UI: conversations view, thread timeline, resume/cancel queue, reply-draft review.
 
-**Dependencies:** M6 (M7 optional but recommended).
+**Dependencies:** M6 (M7 recommended).
+
+**Delivered as built** (ADR-030)
+- `domains/threads` (`threads` + `inbound_messages`, `ThreadService`, rules-first `classify`),
+  Gmail adapter inbox reads, `pipelines/reply_scan` (polling, resumable, idempotent) +
+  `pipelines/followups` (reply drafts + follow-up enqueue + thread close), the `email_queue`
+  reply/close transitions, `/threads*` API + `GET /analytics/outreach`, `reply_draft_v1` prompt,
+  n8n `20-reply-and-followups`, the Conversations UI.
+- **Polling only** — Gmail `users.watch` + Pub/Sub is deferred behind the same port. Notification
+  delivery (Telegram/Discord) is M9; the pause emits a `queue_paused_by_reply` event now.
 
 **Completion criteria**
-- Simulated inbound reply on a sent thread → thread `replied`, follow-ups cancelled, company
-  queue paused, notification fired, reply draft created.
-- OOO auto-reply → no pause, follow-up timer unaffected, thread stays `awaiting_reply`.
-- No reply after gap → `follow_up_1` generated and queued; after second gap → `follow_up_2`;
-  then thread `closed (max_followups)`.
-- `resume-queue` moves paused rows back to `scheduled`.
+- ☑ Genuine inbound on a sent thread → thread `replied`, `next_followup_at` cleared, the
+  company's non-terminal queue rows → `waiting_cooldown(reply_pause)`, cold row `sent → replied`,
+  reply draft flagged (`test_genuine_reply_pauses_queue_and_marks_thread`).
+- ☑ OOO auto-reply → recorded `is_auto_reply`, no pause, thread stays `awaiting_reply`
+  (`test_out_of_office_does_not_pause`); NDR → bounce + thread `closed(bounced)`
+  (`test_ndr_records_bounce_and_closes_thread`).
+- ☑ No reply after the gap → `follow_up_1` enqueued, `followups_sent`/timer advance
+  (`test_followups_enqueues_due_and_advances_timer`); after max → thread `closed(max_followups)`,
+  cold row `closed` (`test_thread_closes_after_max_followups`).
+- ☑ `POST /threads/{id}/resume-queue` moves `reply_pause` rows back to `scheduled`
+  (`test_resume_and_cancel_queue`). Reply-scan is idempotent + resumable
+  (`test_reply_scan_is_idempotent`).
 
 ---
 

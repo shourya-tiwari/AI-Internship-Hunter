@@ -11,8 +11,15 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageParams, apply_sort, paginate
 from app.core.responses import PageMeta
-from app.domains.email.enums import EventType, QueueStatus
+from app.domains.email.enums import COOLDOWN_REPLY_PAUSE, EventType, QueueStatus
 from app.domains.email.models import EmailEvent, EmailQueue, OAuthToken
+
+_LIVE = (
+    QueueStatus.SCHEDULED.value,
+    QueueStatus.SENDING.value,
+    QueueStatus.WAITING_COOLDOWN.value,
+)
+_ACTIVE_SEND = (QueueStatus.SCHEDULED.value, QueueStatus.SENDING.value)
 
 _SORTABLE = {
     "created_at": EmailQueue.created_at,
@@ -91,8 +98,24 @@ class EmailQueueRepository:
         )
         return list(self._session.scalars(stmt).all())
 
-    def company_ids_needing_promotion(self, *, now: datetime) -> list[EmailQueue]:
-        """`waiting_cooldown` rows whose company cooldown has cleared."""
+    def has_live_row(
+        self, company_id: uuid.UUID, *, exclude_message_id: uuid.UUID | None = None
+    ) -> bool:
+        stmt = (
+            select(func.count())
+            .select_from(EmailQueue)
+            .where(EmailQueue.company_id == company_id, EmailQueue.status.in_(_LIVE))
+        )
+        if exclude_message_id is not None:
+            stmt = stmt.where(EmailQueue.outreach_message_id != exclude_message_id)
+        return bool(self._session.scalar(stmt))
+
+    def promotable_cooldown_rows(self, *, now: datetime) -> list[EmailQueue]:
+        """`waiting_cooldown` rows eligible for auto-promotion.
+
+        Excludes ``reply_pause`` (needs explicit ``/threads/{id}/resume-queue``) and
+        rows whose company is ``queue_paused`` or still inside its cooldown window.
+        """
         from app.domains.companies.models import Company
 
         stmt = (
@@ -100,11 +123,37 @@ class EmailQueueRepository:
             .join(Company, Company.id == EmailQueue.company_id)
             .where(
                 EmailQueue.status == QueueStatus.WAITING_COOLDOWN.value,
+                EmailQueue.cooldown_reason != COOLDOWN_REPLY_PAUSE,
                 Company.queue_paused.is_(False),
                 (Company.cooldown_until.is_(None)) | (Company.cooldown_until <= now),
             )
+            .order_by(EmailQueue.priority.asc(), EmailQueue.scheduled_for.asc().nullsfirst())
         )
         return list(self._session.scalars(stmt).all())
+
+    def company_has_active_send(self, company_id: uuid.UUID) -> bool:
+        return bool(
+            self._session.scalar(
+                select(func.count())
+                .select_from(EmailQueue)
+                .where(
+                    EmailQueue.company_id == company_id,
+                    EmailQueue.status.in_(_ACTIVE_SEND),
+                )
+            )
+        )
+
+    def non_terminal_rows_for_company(self, company_id: uuid.UUID) -> list[EmailQueue]:
+        from app.domains.email.enums import NON_TERMINAL
+
+        return list(
+            self._session.scalars(
+                select(EmailQueue).where(
+                    EmailQueue.company_id == company_id,
+                    EmailQueue.status.in_([s.value for s in NON_TERMINAL]),
+                )
+            ).all()
+        )
 
     # -- events ---------------------------------------------------------------
     def add_event(

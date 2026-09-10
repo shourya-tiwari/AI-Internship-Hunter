@@ -6,6 +6,7 @@ import {
   FileText,
   LayoutDashboard,
   Mail,
+  MessagesSquare,
   Plug,
   Radar,
   Send,
@@ -26,6 +27,7 @@ const NAV = [
   { href: "/discovery", label: "Discovery", icon: Radar },
   { href: "/outreach", label: "Outreach", icon: Mail },
   { href: "/queue", label: "Send queue", icon: Send },
+  { href: "/conversations", label: "Conversations", icon: MessagesSquare },
   { href: "/resumes", label: "Resumes", icon: FileText },
   { href: "/providers", label: "Providers", icon: Plug },
 ];
