@@ -279,7 +279,7 @@ resume attached and a personalization score.
 
 ## Phase G — Sending
 
-### M6 — Email queue + Gmail sending (Manual Approval mode)
+### M6 — Email queue + Gmail sending (Manual Approval mode)  — ✅ done (`feat/m6-email-queue-gmail`)
 **Goal:** approve a drafted email in the UI and have it sent via Gmail on a safe schedule, fully
 audited. Manual mode is the default.
 
@@ -297,13 +297,32 @@ audited. Manual mode is the default.
 
 **Dependencies:** M5.
 
+**Delivered as built** (ADR-028)
+- `integrations/gmail` (REST + OAuth2 over httpx, no SDK; `FakeGmailClient`), `core/crypto`
+  (Fernet token encryption), `domains/email` (`OAuthTokenService`, pure `SendingPolicy`, the
+  `email_queue` state machine, `dispatcher.run_dispatch`), migration `0008`, Beat tasks
+  `drain_email_queue` (2 min) + `refresh_gmail_token` (30 min), the `/email-queue*` + `/gmail*`
+  API, `/outreach/{id}/approve` now enqueues, the Send-queue UI + Gmail connect + OAuth callback
+  page, and `20-sending-monitor` n8n.
+- **Q2 resolved:** dedicated Google Workspace sending domain (`GMAIL_SENDING_DOMAIN`), validated
+  at connect + enqueue.
+
 **Completion criteria**
-- Approve an email → it sends within the next window, respecting caps; `email_events` shows the
-  full trail; `gmail_thread_id` recorded.
-- Global pause stops all sending immediately; resume continues.
-- Send outside the window → deferred, not sent.
-- Gmail failure → retried, then `failed` with error; no duplicate send.
-- `send-now` bypasses window/cooldown but not suppression or global pause.
+- ☑ Approve → `email_queue` row `scheduled`; the dispatcher sends it in-window respecting caps;
+  `email_events` shows `queued → scheduled → sending → sent`; `gmail_message_id`/`thread_id` +
+  `sent_at` recorded; `companies.cooldown_until` bumped
+  (`test_sends_a_due_row_and_records_the_trail`).
+- ☑ `email-queue:pause` stops all sending immediately (`test_global_pause_sends_nothing`);
+  `:resume` continues.
+- ☑ Outside the window → `waiting_cooldown(window)`, not sent
+  (`test_outside_window_defers_to_cooldown`).
+- ☑ Gmail transient failure → backoff retry, then `failed` with `last_error` after
+  `max_attempts`; the `sending` lock + immediate commit means no duplicate send
+  (`test_transient_failure_retries_with_backoff_then_fails`).
+- ☑ `send-now` bypasses window/caps/cooldown (`test_force_send_bypasses_window`) but not global
+  pause or suppression (`test_suppressed_recipient_is_cancelled_before_send`).
+- ☑ Token is Fernet ciphertext at rest and auto-refreshes near expiry
+  (`test_connect_stores_encrypted_tokens`, `test_get_valid_access_token_refreshes_when_expiring`).
 
 ---
 

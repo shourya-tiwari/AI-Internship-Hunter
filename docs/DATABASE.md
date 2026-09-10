@@ -280,47 +280,52 @@ message per target/type, `index (status)`, `index (parent_message_id)`.
 | company_id | uuid fk → companies | denormalized for dispatcher filter |
 | contact_id | uuid fk → contacts | |
 | to_email | citext not null | snapshot at enqueue |
-| mode | text check in ('manual','bulk') not null | |
-| status | queue_status enum ('drafted','waiting_approval','waiting_cooldown','scheduled','sending','sent','replied','followup_due','closed','cancelled','failed') | default 'drafted' |
-| priority | int not null default 100 | lower = sooner; dream companies get low values |
+| mode | text check in ('manual','bulk') not null | default 'manual' (bulk is M7) |
+| status | text check in ('waiting_approval','waiting_cooldown','scheduled','sending','sent','failed','cancelled','replied','followup_due','closed') | default 'scheduled'; text + CHECK, not a native enum (vocab still grows in M7/M8) |
+| priority | int not null default 100 | lower = sooner |
 | scheduled_for | timestamptz | when the dispatcher may send |
-| cooldown_reason | text | 'company_cooldown','reply_pause','cap_reached','window' |
-| attempts | int not null default 0 | |
-| max_attempts | int not null default 5 | |
-| gmail_thread_id | text | |
-| gmail_message_id | text | |
+| cooldown_reason | text | 'company_cooldown','queue_paused','window','daily_cap','hourly_cap' |
+| force_send | bool not null default false | set by `send-now`; the dispatcher skips window/cap/cooldown for the row (never global pause or suppression) |
+| attempts / max_attempts | int not null | `max_attempts` snapshotted from `sending.max_attempts` at enqueue |
+| gmail_thread_id / gmail_message_id | text | recorded on send |
 | sent_at | timestamptz | |
-| last_error | text | |
-| created_at / updated_at | timestamptz | |
+| last_error | text | last Gmail / dispatch error |
+| created_at / updated_at | timestamptz | `updated_at` trigger |
+
+Added in migration `0008_m6_email_queue`.
 
 **Indexes**
-- `unique (outreach_message_id)`
-- `index (status, scheduled_for)` — **the dispatcher's hot path**
-- `index (company_id, status)` — reply-pause sweep, cooldown recompute
+- `unique (outreach_message_id)` — one queue row per message; the idempotency guard
+- `index (status, scheduled_for)` — **the dispatcher's hot path** (`due_rows_locked`)
+- `index (company_id, status)` — cooldown promotion / reply-pause sweep (M8)
 - `index (mode, status)`
 
-**State transitions** enforced in `domains/email/service.py` (not DB triggers, to keep rules
-testable and observable):
+**State transitions** — only `domains/email/service.py` writes `status` (ADR-019); every
+transition appends an `email_events` row. **M6 subset** (reply/follow-up states are M8):
 
 ```
-drafted        → waiting_approval (manual) | waiting_cooldown (bulk)
-waiting_approval → scheduled (approve) | rejected→cancelled (reject)
-waiting_cooldown → scheduled (cooldown clear + capacity)
-scheduled      → sending (dispatcher lock)
-sending        → sent (Gmail ok) | waiting_cooldown (cap/window hit) | failed (attempts exhausted)
-sent           → replied (inbound) | followup_due (timer, no reply) | closed
-followup_due   → (new outreach_message + new queue row) ; original → closed
-any non-terminal → cancelled (user) | waiting_cooldown (reply_pause on sibling)
+(POST /outreach/{id}/approve = enqueue, manual = pre-approved)
+  → scheduled | waiting_cooldown        (company cooldown / queue_paused at enqueue)
+waiting_approval → scheduled             (POST /email-queue/{id}/approve; reserved for bulk M7)
+scheduled       → sending                (dispatcher: FOR UPDATE SKIP LOCKED, committed immediately)
+                → waiting_cooldown        (cap / window / company cooldown re-check)
+                → cancelled               (suppression re-check fails)
+sending         → sent                    (Gmail 2xx; + companies.cooldown_until bumped)
+                → scheduled               (transient Gmail error, attempts < max; scheduled_for += backoff)
+                → failed                   (attempts >= max, or permanent error)
+failed          → scheduled               (POST /email-queue/{id}/retry; attempts reset)
+waiting_cooldown → scheduled              (dispatcher: company cooldown cleared + capacity)
+any non-terminal → cancelled              (POST /email-queue/{id}/cancel)
 ```
 
-### `email_events` (audit trail — append only)
+### `email_events` (audit trail — append only)  — migration `0008`
 
 | column | type | notes |
 |---|---|---|
 | id | uuid pk | |
-| email_queue_id | uuid fk → email_queue | |
-| type | text not null | 'queued','approved','scheduled','sending','sent','send_failed','bounced','complaint','replied','followup_scheduled','cancelled','cooldown_applied' |
-| payload | jsonb | provider response, error, computed schedule |
+| email_queue_id | uuid fk → email_queue (cascade) | |
+| type | text not null | 'queued','approved','scheduled','sending','sent','send_failed','retry_scheduled','cooldown_applied','cancelled','rescheduled','suppressed' |
+| payload | jsonb not null default `{}` | attempt #, error, computed `retry_at`, gmail ids |
 | occurred_at | timestamptz not null default now() | |
 
 **Index**: `index (email_queue_id, occurred_at)`.
@@ -499,9 +504,11 @@ Report generation is idempotent on `period_key`.
 
 ### `oauth_tokens`
 
-Encrypted Gmail (and future) OAuth tokens: `{provider unique, access_token, refresh_token,
-scope, expires_at, updated_at}`. Encrypted at rest (app-level, key from env). Single-user so one
-row per provider.
+Encrypted Gmail (and future) OAuth tokens: `{provider pk, access_token, refresh_token, scope,
+email_address, expires_at, updated_at}`. `access_token` / `refresh_token` are **Fernet
+ciphertext** (`core/crypto`, `TOKEN_ENCRYPTION_KEY`) — written encrypted, decrypted only in the
+dispatcher / refresh path. `email_address` (added in `0008`) is the connected sending account,
+validated against `GMAIL_SENDING_DOMAIN`. Single-user, so one row per provider (`google`).
 
 ### `gmail_sync_state`
 
@@ -568,6 +575,7 @@ row per provider.
 | `0005_m3_research` | `llm_calls` (cost ledger + `unique(cache_key)` response cache), `company_research` (`unique(company_id)`, `gin(technical jsonb_path_ops)`), `company_research_versions` (append-only, `+ superseded_at`); idempotent seed of new `ai.*` settings |
 | `0006_m4_contacts_enrichment` | `contacts` gains `email_candidates` / `provenance` / `discovery_source` / `review_status` / `discovery_score` (+ `review_status` / `deleted_at` indexes); idempotent seed of `contacts.*` settings |
 | `0007_m5_outreach` | `resumes`, `outreach_messages` (text + CHECK vocab; partial-unique "one active per target+type"; `updated_at` triggers); idempotent seed of `outreach.*` settings + merge of the outreach purposes into `ai.model_routing` / `ai.model_fallback` |
+| `0008_m6_email_queue` | `email_queue` (text + CHECK vocab; `unique(outreach_message_id)`; `(status, scheduled_for)` dispatcher index; `updated_at` trigger), `email_events` (append-only), `oauth_tokens.email_address`; idempotent seed of `sending.max_attempts` / `sending.retry_base_seconds` |
 
-Not yet created: `email_queue`, `threads`, `applications`, `notifications`, reports — added by
-their milestones.
+Not yet created: `threads`, `inbound_messages`, `applications`, `notifications`, reports — added
+by their milestones.

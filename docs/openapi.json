@@ -2160,6 +2160,7 @@
           "outreach"
         ],
         "summary": "Approve Outreach",
+        "description": "Approve the draft and enqueue it for sending (M6). LinkedIn requests are not enqueued.",
         "operationId": "approve_outreach_api_v1_outreach__message_id__approve_post",
         "parameters": [
           {
@@ -2179,7 +2180,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OutreachMessageRead_"
+                  "$ref": "#/components/schemas/Envelope_OutreachApproveResult_"
                 }
               }
             }
@@ -2203,6 +2204,7 @@
           "outreach"
         ],
         "summary": "Reject Outreach",
+        "description": "Reject the draft; if it was already enqueued, cancel the queue row too.",
         "operationId": "reject_outreach_api_v1_outreach__message_id__reject_post",
         "parameters": [
           {
@@ -2812,6 +2814,606 @@
           }
         }
       }
+    },
+    "/api/v1/email-queue": {
+      "get": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "List Queue",
+        "operationId": "list_queue_api_v1_email_queue_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/QueueStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SendMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "name": "company_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "scheduled_before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scheduled Before"
+            }
+          },
+          {
+            "name": "scheduled_after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scheduled After"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Field name; prefix with '-' for descending (e.g. '-created_at')",
+              "title": "Sort"
+            },
+            "description": "Field name; prefix with '-' for descending (e.g. '-created_at')"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListEnvelope_EmailQueueRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email-queue/status": {
+      "get": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "Queue Status",
+        "operationId": "queue_status_api_v1_email_queue_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_QueueStatusSummary_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email-queue/pause": {
+      "post": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "Pause Sending",
+        "operationId": "pause_sending_api_v1_email_queue_pause_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_QueueStatusSummary_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email-queue/resume": {
+      "post": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "Resume Sending",
+        "operationId": "resume_sending_api_v1_email_queue_resume_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_QueueStatusSummary_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email-queue/{queue_id}": {
+      "get": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "Get Queue Row",
+        "operationId": "get_queue_row_api_v1_email_queue__queue_id__get",
+        "parameters": [
+          {
+            "name": "queue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Queue Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_EmailQueueDetail_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "Reschedule Queue Row",
+        "operationId": "reschedule_queue_row_api_v1_email_queue__queue_id__patch",
+        "parameters": [
+          {
+            "name": "queue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Queue Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_EmailQueueRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email-queue/{queue_id}/approve": {
+      "post": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "Approve Queue Row",
+        "operationId": "approve_queue_row_api_v1_email_queue__queue_id__approve_post",
+        "parameters": [
+          {
+            "name": "queue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Queue Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_EmailQueueRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email-queue/{queue_id}/send-now": {
+      "post": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "Send Now",
+        "operationId": "send_now_api_v1_email_queue__queue_id__send_now_post",
+        "parameters": [
+          {
+            "name": "queue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Queue Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_EmailQueueRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email-queue/{queue_id}/cancel": {
+      "post": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "Cancel Queue Row",
+        "operationId": "cancel_queue_row_api_v1_email_queue__queue_id__cancel_post",
+        "parameters": [
+          {
+            "name": "queue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Queue Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_EmailQueueRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email-queue/{queue_id}/retry": {
+      "post": {
+        "tags": [
+          "email-queue"
+        ],
+        "summary": "Retry Queue Row",
+        "operationId": "retry_queue_row_api_v1_email_queue__queue_id__retry_post",
+        "parameters": [
+          {
+            "name": "queue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Queue Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_EmailQueueRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gmail/status": {
+      "get": {
+        "tags": [
+          "gmail"
+        ],
+        "summary": "Gmail Status",
+        "operationId": "gmail_status_api_v1_gmail_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_GmailConnectionRead_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gmail/oauth-url": {
+      "get": {
+        "tags": [
+          "gmail"
+        ],
+        "summary": "Gmail Oauth Url",
+        "operationId": "gmail_oauth_url_api_v1_gmail_oauth_url_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_GmailAuthUrlRead_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gmail/connect": {
+      "post": {
+        "tags": [
+          "gmail"
+        ],
+        "summary": "Gmail Connect",
+        "operationId": "gmail_connect_api_v1_gmail_connect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_GmailConnectionRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gmail/disconnect": {
+      "post": {
+        "tags": [
+          "gmail"
+        ],
+        "summary": "Gmail Disconnect",
+        "operationId": "gmail_disconnect_api_v1_gmail_disconnect_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_GmailConnectionRead_"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2849,6 +3451,24 @@
           "key"
         ],
         "title": "Body_upload_resume_api_v1_resumes_post"
+      },
+      "CancelRequest": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CancelRequest"
       },
       "Channel": {
         "type": "string",
@@ -3735,6 +4355,31 @@
         "title": "CompanyUpdate",
         "description": "PATCH - every field optional; only provided fields change."
       },
+      "ConnectRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "ConnectRequest"
+      },
       "ContactCreate": {
         "properties": {
           "company_id": {
@@ -4197,6 +4842,370 @@
         "type": "object",
         "title": "ContactUpdate"
       },
+      "EmailEventRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "payload",
+          "occurred_at"
+        ],
+        "title": "EmailEventRead"
+      },
+      "EmailQueueDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "outreach_message_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Outreach Message Id"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Company Id"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "to_email": {
+            "type": "string",
+            "title": "To Email"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SendMode"
+          },
+          "status": {
+            "$ref": "#/components/schemas/QueueStatus"
+          },
+          "priority": {
+            "type": "integer",
+            "title": "Priority"
+          },
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled For"
+          },
+          "cooldown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooldown Reason"
+          },
+          "force_send": {
+            "type": "boolean",
+            "title": "Force Send"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "max_attempts": {
+            "type": "integer",
+            "title": "Max Attempts"
+          },
+          "gmail_thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gmail Thread Id"
+          },
+          "gmail_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gmail Message Id"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EmailEventRead"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "outreach_message_id",
+          "company_id",
+          "contact_id",
+          "to_email",
+          "mode",
+          "status",
+          "priority",
+          "scheduled_for",
+          "cooldown_reason",
+          "force_send",
+          "attempts",
+          "max_attempts",
+          "gmail_thread_id",
+          "gmail_message_id",
+          "sent_at",
+          "last_error",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "EmailQueueDetail"
+      },
+      "EmailQueueRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "outreach_message_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Outreach Message Id"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Company Id"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "to_email": {
+            "type": "string",
+            "title": "To Email"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SendMode"
+          },
+          "status": {
+            "$ref": "#/components/schemas/QueueStatus"
+          },
+          "priority": {
+            "type": "integer",
+            "title": "Priority"
+          },
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled For"
+          },
+          "cooldown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooldown Reason"
+          },
+          "force_send": {
+            "type": "boolean",
+            "title": "Force Send"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "max_attempts": {
+            "type": "integer",
+            "title": "Max Attempts"
+          },
+          "gmail_thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gmail Thread Id"
+          },
+          "gmail_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gmail Message Id"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "outreach_message_id",
+          "company_id",
+          "contact_id",
+          "to_email",
+          "mode",
+          "status",
+          "priority",
+          "scheduled_for",
+          "cooldown_reason",
+          "force_send",
+          "attempts",
+          "max_attempts",
+          "gmail_thread_id",
+          "gmail_message_id",
+          "sent_at",
+          "last_error",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "EmailQueueRead"
+      },
       "EmailStatus": {
         "type": "string",
         "enum": [
@@ -4244,6 +5253,54 @@
         ],
         "title": "Envelope[ContactRead]"
       },
+      "Envelope_EmailQueueDetail_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EmailQueueDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[EmailQueueDetail]"
+      },
+      "Envelope_EmailQueueRead_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EmailQueueRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[EmailQueueRead]"
+      },
+      "Envelope_GmailAuthUrlRead_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GmailAuthUrlRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[GmailAuthUrlRead]"
+      },
+      "Envelope_GmailConnectionRead_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GmailConnectionRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[GmailConnectionRead]"
+      },
       "Envelope_JobRead_": {
         "properties": {
           "data": {
@@ -4267,6 +5324,18 @@
           "data"
         ],
         "title": "Envelope[Me]"
+      },
+      "Envelope_OutreachApproveResult_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OutreachApproveResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[OutreachApproveResult]"
       },
       "Envelope_OutreachMessageRead_": {
         "properties": {
@@ -4315,6 +5384,18 @@
           "data"
         ],
         "title": "Envelope[ProviderInfo]"
+      },
+      "Envelope_QueueStatusSummary_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/QueueStatusSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[QueueStatusSummary]"
       },
       "Envelope_ResumeRead_": {
         "properties": {
@@ -4413,6 +5494,76 @@
           "data"
         ],
         "title": "Envelope[list[ResumeRead]]"
+      },
+      "GmailAuthUrlRead": {
+        "properties": {
+          "authorization_url": {
+            "type": "string",
+            "title": "Authorization Url"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authorization_url",
+          "state"
+        ],
+        "title": "GmailAuthUrlRead"
+      },
+      "GmailConnectionRead": {
+        "properties": {
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
+          },
+          "email_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Address"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "sending_domain_ok": {
+            "type": "boolean",
+            "title": "Sending Domain Ok",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "connected"
+        ],
+        "title": "GmailConnectionRead"
       },
       "HTTPValidationError": {
         "properties": {
@@ -4874,6 +6025,26 @@
         ],
         "title": "ListEnvelope[ContactRead]"
       },
+      "ListEnvelope_EmailQueueRead_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/EmailQueueRead"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "ListEnvelope[EmailQueueRead]"
+      },
       "ListEnvelope_JobRead_": {
         "properties": {
           "data": {
@@ -4977,6 +6148,66 @@
         ],
         "title": "Me"
       },
+      "MessageSnapshot": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "resume_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Key"
+          },
+          "personalization_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personalization Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "subject",
+          "body",
+          "resume_key",
+          "personalization_score"
+        ],
+        "title": "MessageSnapshot"
+      },
       "MessageStatus": {
         "type": "string",
         "enum": [
@@ -4987,6 +6218,28 @@
           "sent"
         ],
         "title": "MessageStatus"
+      },
+      "OutreachApproveResult": {
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/OutreachMessageRead"
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmailQueueRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "OutreachApproveResult"
       },
       "OutreachMessageRead": {
         "properties": {
@@ -5775,6 +7028,97 @@
         "type": "object",
         "title": "ProviderPatch"
       },
+      "QueueStatus": {
+        "type": "string",
+        "enum": [
+          "waiting_approval",
+          "waiting_cooldown",
+          "scheduled",
+          "sending",
+          "sent",
+          "failed",
+          "cancelled",
+          "replied",
+          "followup_due",
+          "closed"
+        ],
+        "title": "QueueStatus"
+      },
+      "QueueStatusSummary": {
+        "properties": {
+          "global_paused": {
+            "type": "boolean",
+            "title": "Global Paused"
+          },
+          "sent_today": {
+            "type": "integer",
+            "title": "Sent Today"
+          },
+          "daily_cap": {
+            "type": "integer",
+            "title": "Daily Cap"
+          },
+          "effective_daily_cap": {
+            "type": "integer",
+            "title": "Effective Daily Cap"
+          },
+          "sent_this_hour": {
+            "type": "integer",
+            "title": "Sent This Hour"
+          },
+          "hourly_cap": {
+            "type": "integer",
+            "title": "Hourly Cap"
+          },
+          "window": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Window"
+          },
+          "within_window": {
+            "type": "boolean",
+            "title": "Within Window"
+          },
+          "next_send_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Send At"
+          },
+          "gmail_connected": {
+            "type": "boolean",
+            "title": "Gmail Connected"
+          },
+          "counts_by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts By Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "global_paused",
+          "sent_today",
+          "daily_cap",
+          "effective_daily_cap",
+          "sent_this_hour",
+          "hourly_cap",
+          "window",
+          "within_window",
+          "next_send_at",
+          "gmail_connected",
+          "counts_by_status"
+        ],
+        "title": "QueueStatusSummary"
+      },
       "Readiness": {
         "properties": {
           "ready": {
@@ -5800,6 +7144,38 @@
           "checks"
         ],
         "title": "Readiness"
+      },
+      "RescheduleRequest": {
+        "properties": {
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled For"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RescheduleRequest"
       },
       "ResumeRead": {
         "properties": {
@@ -5951,6 +7327,14 @@
           "status"
         ],
         "title": "RunTriggerResponse"
+      },
+      "SendMode": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "bulk"
+        ],
+        "title": "SendMode"
       },
       "SettingsPatch": {
         "properties": {

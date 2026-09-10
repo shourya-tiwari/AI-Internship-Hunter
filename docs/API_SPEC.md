@@ -189,7 +189,7 @@ Status legend: **[M1]** implemented · **[M3+]** planned.
 | GET | `/outreach/{id}` | 🔒 **[M5]** full body + `score_breakdown` + `generations` history + `parent_message_id` lineage |
 | PATCH | `/outreach/{id}` | 🔒 **[M5]** `{ subject?, body?, resume_id? }` sets `edited_by_user=true` (empty body → `422`; unknown `resume_id` → `422`; non-draft/approved → `409`) |
 | POST | `/outreach/{id}/regenerate` | 🔒 **[M5]** `{ instructions? }` — **synchronous**: supersedes the current draft and returns a fresh, re-scored one |
-| POST | `/outreach/{id}/approve` | 🔒 **[M5]** draft/approved → `approved` (the `email_queue` row is created in **M6**) |
+| POST | `/outreach/{id}/approve` | 🔒 **[M6]** message → `approved` **and enqueues** — returns `{ message, queue }` where `queue` is the new `email_queue` row (`scheduled`, or `waiting_cooldown`) or `null` for a `linkedin_request`. `409` if the contact has no verified email / is suppressed / is already queued. |
 | POST | `/outreach/{id}/reject` | 🔒 **[M5]** `{ reason? }` → message `rejected` (sent/superseded → `409`) |
 
 Batch generation is a pipeline stage, not a per-message endpoint:
@@ -226,17 +226,28 @@ Batch generation is a pipeline stage, not a per-message endpoint:
 
 ### 4.6 Email queue (delivery)
 
+Enqueue is done by `POST /outreach/{id}/approve` (§4.5, M6) — approval creates the queue row
+directly in `scheduled` (or `waiting_cooldown` if the company is cooling down). Sending is done
+by the Celery Beat dispatcher (`drain_email_queue`, every 2 min); these endpoints only manage the
+rows. Every state change appends an `email_events` row.
+
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/email-queue` | 🔒 filters: `status`, `mode`, `company_id`, `scheduled_before`, `scheduled_after` |
-| GET | `/email-queue/{id}` | 🔒 includes `events[]` (audit trail) and message snapshot |
-| POST | `/email-queue/{id}/approve` | 🔒 manual-mode approval → `scheduled` |
-| POST | `/email-queue/{id}/send-now` | 🔒 skip cooldown + window, dispatch immediately. Idempotent. `409` if not sendable. Still checks suppression + global pause. |
-| POST | `/email-queue/{id}/cancel` | 🔒 `{ reason? }` → `cancelled` (any non-terminal state) |
-| PATCH | `/email-queue/{id}` | 🔒 `{ scheduled_for?, priority? }` reschedule / reorder |
-| POST | `/email-queue:pause` | 🔒 **global emergency stop** — sets `settings.sending.global_paused=true`; nothing sends |
-| POST | `/email-queue:resume` | 🔒 clears global pause |
-| GET | `/email-queue/status` | 🔒 `{ global_paused, sent_today, daily_cap, sent_this_hour, hourly_cap, window, next_send_at, counts_by_status }` |
+| GET | `/email-queue` | 🔒 **[M6]** filters: `status`, `mode`, `company_id`, `scheduled_before`, `scheduled_after`; `sort` (`-created_at`, `scheduled_for`, `priority`, `sent_at`); paginate |
+| GET | `/email-queue/status` | 🔒 **[M6]** `{ global_paused, sent_today, daily_cap, effective_daily_cap (warmup), sent_this_hour, hourly_cap, window, within_window, next_send_at, gmail_connected, counts_by_status }` |
+| POST | `/email-queue:pause` | 🔒 **[M6] global emergency stop** — sets `settings.sending.global_paused=true`; the dispatcher sends nothing (even `send-now` rows) |
+| POST | `/email-queue:resume` | 🔒 **[M6]** clears the pause and nudges the dispatcher |
+| GET | `/email-queue/{id}` | 🔒 **[M6]** the row + `events[]` (full audit trail) + `message` snapshot (subject/body/resume_key/score) |
+| POST | `/email-queue/{id}/approve` | 🔒 **[M6]** `waiting_approval → scheduled` (reserved for bulk M7); `200` no-op if already `scheduled`, `409` otherwise |
+| POST | `/email-queue/{id}/send-now` | 🔒 **[M6]** `force_send=true`, `scheduled_for=now` → dispatcher skips window/caps/cooldown for this row. `409` if `sending`/`sent`/`cancelled`. Still honours **global pause + suppression**. |
+| POST | `/email-queue/{id}/retry` | 🔒 **[M6]** `failed → scheduled` (attempts reset); `409` if not `failed` |
+| POST | `/email-queue/{id}/cancel` | 🔒 **[M6]** `{ reason? }` → `cancelled` (any non-terminal state); also rejects the outreach message |
+| PATCH | `/email-queue/{id}` | 🔒 **[M6]** `{ scheduled_for?, priority? }` reschedule / reprioritise (`scheduled` / `waiting_cooldown` / `failed`) |
+
+**Gmail connect** (§4.10): `GET /gmail/status`, `GET /gmail/oauth-url`, `POST /gmail/connect`
+`{ code, state? }`, `POST /gmail/disconnect`. The Google redirect URI is a frontend page
+(`/settings/gmail/callback`) that POSTs the code to `/gmail/connect` under the owner session, so
+the token exchange is always authenticated.
 
 ### 4.7 Threads & replies
 
@@ -297,13 +308,18 @@ Not built in M1. The `applications` table and these endpoints land in a later mi
 | GET | `/resumes` | 🔒 **[M5]** all uploaded resumes, ordered by `key` |
 | POST | `/resumes` | 🔒 **[M5]** `multipart`: `file` (≤5 MB), `key` (one of `llm/robotics/cv/nlp/backend/ml-infra/general`), `label`, `tags` (comma-separated), `is_default?`. Unknown `key` → `422`; duplicate `key` → `409` |
 | DELETE | `/resumes/{id}` | 🔒 **[M5]** `409` if attached to a `draft`/`approved` outreach message; else deletes the row + blob |
+| GET | `/gmail/status` | 🔒/⚙️ **[M6]** `{ connected, email_address, scope, expires_at, sending_domain_ok }` |
+| GET | `/gmail/oauth-url` | 🔒 **[M6]** `{ authorization_url, state }` — start the consent flow |
+| POST | `/gmail/connect` | 🔒 **[M6]** `{ code, state? }` → exchange, encrypt (Fernet), store; `409` if the account is not on `GMAIL_SENDING_DOMAIN` |
+| POST | `/gmail/disconnect` | 🔒 **[M6]** drops the stored token |
 
 **Key settings groups**: `sending` (`default_mode`, `daily_cap`, `hourly_cap`,
 `per_company_cooldown_days`, `window` `{start,end,timezone}`, `min_gap_seconds`,
-`max_gap_seconds`, `warmup`, `global_paused`), `followups` (`enabled`, `max`, `gap_days_1`,
-`gap_days_2`), `providers` (`enabled[]`, per-provider config), `ai` (`monthly_budget_usd`,
-`prompt_versions`, `personalization_threshold`, `model_routing`), `scoring` (rubric weights),
-`notifications` (per event×channel toggles + channel credentials handles).
+`max_gap_seconds`, `warmup`, `global_paused`, `max_attempts`, `retry_base_seconds`),
+`followups` (`enabled`, `max`, `gap_days_1`, `gap_days_2`), `providers` (`enabled[]`,
+per-provider config), `contacts` (people/enrichment providers, verification mode), `ai`
+(`monthly_budget_usd`, `prompt_versions`, `personalization_threshold`, `model_routing`),
+`outreach` (`enabled_types`, `batch_limit`), `scoring`, `notifications`.
 
 ### 4.11 Pipeline control (⚙️ n8n + 🔒 UI)
 

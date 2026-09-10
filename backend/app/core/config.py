@@ -76,6 +76,20 @@ class Settings(BaseSettings):
     # Force the deterministic offline provider even if keys are present (tests / demos).
     ai_offline: bool = False
 
+    # -- Gmail sending (M6, ADR-028) ---------------------------------------
+    # OAuth client for the dedicated Google Workspace sending account (Q2).
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    # Where Google redirects after consent (a frontend page that POSTs the code to
+    # /api/v1/gmail/connect); must be registered on the OAuth client.
+    google_oauth_redirect_uri: str = "http://localhost:3000/settings/gmail/callback"
+    # The Workspace domain outreach is sent from; the connected account + `profile.from_email`
+    # must belong to it. Empty = skip the check (self-hosted / testing).
+    gmail_sending_domain: str = ""
+    gmail_http_timeout: float = 30.0
+    # Fernet key (urlsafe base64, 32 bytes) used to encrypt `oauth_tokens` at rest.
+    token_encryption_key: str | None = None
+
     # -- Outreach / resumes (M5) --------------------------------------------
     # Where uploaded resume files are stored. Local dir for self-hosted; a
     # Supabase Storage bucket URI once provisioned (ADR-006). The DB row keeps the

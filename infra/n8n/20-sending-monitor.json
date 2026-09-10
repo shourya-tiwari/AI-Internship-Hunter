@@ -1,0 +1,97 @@
+{
+  "name": "20 - Sending monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 30 }]
+        }
+      },
+      "id": "s20-0000-4000-8000-000000000001",
+      "name": "Every 30 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/email-queue/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }
+          ]
+        },
+        "options": { "timeout": 10000, "retry": { "retry": { "maxTries": 3, "waitBetweenTries": 5000 } } }
+      },
+      "id": "s20-0000-4000-8000-000000000002",
+      "name": "GET email-queue status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "paused",
+              "leftValue": "={{ $json.data.global_paused }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            },
+            {
+              "id": "has-failures",
+              "leftValue": "={{ $json.data.counts_by_status.failed }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "or"
+        }
+      },
+      "id": "s20-0000-4000-8000-000000000003",
+      "name": "Paused or failures?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Sending needs attention: global_paused={{ $json.data.global_paused }}, failed={{ $json.data.counts_by_status.failed }}, gmail_connected={{ $json.data.gmail_connected }}"
+      },
+      "id": "s20-0000-4000-8000-000000000004",
+      "name": "Alert: sending stalled",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [940, 400]
+    },
+    {
+      "parameters": {},
+      "id": "s20-0000-4000-8000-000000000005",
+      "name": "Healthy",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [940, 200]
+    }
+  ],
+  "connections": {
+    "Every 30 minutes": {
+      "main": [[{ "node": "GET email-queue status", "type": "main", "index": 0 }]]
+    },
+    "GET email-queue status": {
+      "main": [[{ "node": "Paused or failures?", "type": "main", "index": 0 }]]
+    },
+    "Paused or failures?": {
+      "main": [
+        [{ "node": "Alert: sending stalled", "type": "main", "index": 0 }],
+        [{ "node": "Healthy", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "pinData": {},
+  "tags": ["infra", "m6", "sending"]
+}

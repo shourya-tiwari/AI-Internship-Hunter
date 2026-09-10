@@ -30,6 +30,8 @@ os.environ.update(
     READINESS_CHECKS="database",
     LOG_JSON="false",
     RESUME_STORAGE_DIR=tempfile.mkdtemp(prefix="aih-resumes-"),
+    # deterministic Fernet key for the Gmail-token encryption tests (M6)
+    TOKEN_ENCRYPTION_KEY="wVNyJ0W08XDGINsPynu03RSbgNwQIkxcTfq_iW8Iq-I=",
 )
 
 import pytest  # noqa: E402

@@ -290,31 +290,49 @@ clears them.
 
 ---
 
-## 7. Email subsystem `[ADR-013]`
+## 7. Email subsystem `[ADR-013]` `[ADR-028]`
 
-### Queue state machine (`email_queue.status`)
+### Queue state machine (`email_queue.status`) — M6 as built
 
 ```
-drafted ──► waiting_approval ──► scheduled ──► sending ──► sent ──► replied
-   │              │                  ▲           │           │
-   │              └──► rejected      │           ▼           ▼
-   └──► waiting_cooldown ────────────┘         failed    followup_due ──► closed
-                                                            │
-                                          cancelled ◄───────┘ (any non-terminal)
+/outreach/{id}/approve ─ enqueue (manual = pre-approved) ─┐
+                                                          ▼
+   ┌──────────────────┐  cooldown/cap/window/queue_paused   ┌──────────┐  Gmail 2xx  ┌──────┐
+   │ waiting_cooldown │ ◄─────────────────────────────────  │ scheduled│ ──────────► │ sent │
+   └──────────────────┘  ─── cleared + capacity ──────────► └──────────┘             └──────┘
+                                                              │  lock (FOR UPDATE SKIP LOCKED)
+                                                              ▼
+                                                          ┌─────────┐  transient fail  → scheduled (backoff)
+                                                          │ sending │  attempts ≥ max  → failed ─(retry)─► scheduled
+                                                          └─────────┘
+   any non-terminal ── cancel ──► cancelled          (waiting_approval → scheduled is reserved for bulk, M7)
 ```
 
 - **Content vs delivery are separate tables**: `outreach_messages` (subject/body/resume/score) and
-  `email_queue` (to_email, status, scheduled_for, attempts, gmail ids). One message ↔ one queue row.
-- **Dispatcher** (Celery Beat every ~2–5 min → `drain_email_queue` task):
-  1. Global `paused` flag? stop. (Emergency stop.)
-  2. Per-day / per-hour sent counts under caps? else defer.
-  3. Now inside the sending window (profile timezone)? else defer.
-  4. Select `scheduled` rows with `scheduled_for <= now`, order by priority; lock row → `sending`.
-  5. Company not in active cooldown / not paused-by-reply? else → `waiting_cooldown`, recompute
-     `scheduled_for`.
-  6. Send via Gmail (attach matched resume), record `gmail_thread_id`/`message_id`, `email_events`,
-     `sent`. On failure: increment `attempts`, backoff, `failed` after N.
-- **Bulk mode scheduling**: on enqueue, spread `scheduled_for` across the next window(s) with
+  `email_queue` (to_email, status, scheduled_for, attempts, gmail ids). One message ↔ one queue
+  row (`unique(outreach_message_id)`).
+- **Gmail** (`integrations/gmail`, ADR-028): OAuth2 + `messages.send` over `httpx` (no SDK).
+  `oauth_tokens` is Fernet-encrypted (`core/crypto`); a Beat task refreshes the access token
+  before expiry. The sending account + `profile.from_email` must be on `GMAIL_SENDING_DOMAIN`
+  (Q2).
+- **`SendingPolicy`** (`domains/email/policy.py`) is a pure function — global pause, daily/hourly
+  caps, warmup ramp, window (profile tz) → `send | defer(reason, retry_at)`. Unit-tested with no
+  DB.
+- **Dispatcher** (`domains/email/dispatcher.run_dispatch`, Celery Beat every 2 min):
+  1. Global pause → stop.
+  2. `SendingPolicy` on the current sent-counts (from `email_events`) → caps/window.
+  3. Promote `waiting_cooldown` rows whose company cooldown has cleared.
+  4. For each due `scheduled` row (`FOR UPDATE SKIP LOCKED`, `force_send` first then priority):
+     re-check the guards; company cooldown / `queue_paused` → `waiting_cooldown`; **suppression
+     re-check** → `cancelled`; `scheduled → sending` **committed immediately**; Gmail send (with
+     the matched resume attached) → `sent` (+ `companies.cooldown_until = now + cooldown_days`,
+     ADR-009) | transient error → `scheduled` with exponential backoff | exhausted → `failed`.
+  - **Idempotency**: the `unique(outreach_message_id)` + the row lock + the pre-send `sending`
+    commit mean a redelivered task never re-sends.
+- **`send-now`**: `force_send=true`, `scheduled_for=now` → the dispatcher skips window/caps/
+  cooldown for that row but still honours global pause + suppression.
+- **Bulk mode scheduling** *(M7)*: on enqueue, spread `scheduled_for` across the next window(s)
+  with
   randomized gaps (min/max configurable), respecting per-company cooldown so only one contact per
   company is scheduled per cooldown period; the rest sit in `waiting_cooldown`.
 - **Company cooldown** `[ADR-009]`: `companies.cooldown_until`. Emails are **never dropped** for
@@ -373,8 +391,9 @@ tracking-free link max; unsubscribe/opt-out line; suppression list enforced at e
 | Daily 09:00 | **n8n** | discovery → (research → contact-discovery → outreach-gen) → daily-report |
 | Every ~15 min | **n8n** | reply-scan (if Pub/Sub disabled), followups sweep |
 | Sunday | **n8n** | weekly-analytics |
-| Every 2–5 min | **Celery Beat** | drain `email_queue` (send due, respect caps/window/cooldown) |
-| Hourly | **Celery Beat** | renew Gmail watch if near expiry, retry `failed` transient items, recompute cooldowns |
+| Every 2 min | **Celery Beat** | `drain_email_queue` — send due rows, respect caps/window/cooldown, promote cleared cooldowns, backoff retries (M6) |
+| Every 30 min | **Celery Beat** | `refresh_gmail_token` — refresh the access token ahead of expiry (M6); M8 adds Gmail watch renewal here |
+| Every 30 min | **n8n** | `20-sending-monitor` — alert if `global_paused` or any `failed` rows (Beat does the work; n8n only watches) |
 | On demand | UI / CLI | any stage, via the same endpoints n8n uses |
 
 Rationale: business cadence is visible and editable in n8n; the tight send-dispatch loop and

@@ -25,6 +25,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "sending.warmup": {"enabled": True, "start_cap": 5, "step": 5, "every_days": 2},
     "sending.global_paused": False,
     "sending.bounce_rate_pause_threshold": 0.08,
+    # -- Email queue dispatcher (M6, ADR-028) ------------------------------
+    "sending.max_attempts": 5,
+    "sending.retry_base_seconds": 300,
     # -- Outreach generation (M5, ADR-027) ----------------------------------
     "outreach.enabled_types": ["cold_email", "linkedin_request", "follow_up_1", "follow_up_2"],
     "outreach.batch_limit": 15,

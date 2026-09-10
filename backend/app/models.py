@@ -9,7 +9,7 @@ from app.core.db import Base
 from app.domains.ai.models import LlmCall
 from app.domains.companies.models import Company, CompanySource
 from app.domains.contacts.models import Contact
-from app.domains.email.models import GmailSyncState, OAuthToken
+from app.domains.email.models import EmailEvent, EmailQueue, GmailSyncState, OAuthToken
 from app.domains.jobs.models import Job
 from app.domains.outreach.models import OutreachMessage, Resume
 from app.domains.profile.models import Profile
@@ -25,6 +25,8 @@ __all__ = [
     "CompanyResearchVersion",
     "CompanySource",
     "Contact",
+    "EmailEvent",
+    "EmailQueue",
     "GmailSyncState",
     "Job",
     "LlmCall",
