@@ -262,27 +262,127 @@ added.
 
 ---
 
-## ADR-012 — Contact email via pattern-inference + optional paid enrichment, verify before send
+## ADR-012 — Contact email: verified-or-public only, never a bare guess
 
-**Status:** Proposed (needs operator sign-off on compliance policy — see Open Questions)
+**Status:** Accepted (M4 — operator sign-off on Q1, 2026-09-09)
 
 **Context.** Outreach needs a contactable email. Options: guess patterns
-(`first.last@domain`), use Hunter/Apollo, or scrape.
+(`first.last@domain`), use Hunter/Apollo, or scrape. Q1 (compliance) resolved privacy-first:
+*"Do not fabricate or guess email addresses. Only use publicly listed or independently verified
+professional emails."*
 
-**Decision.** `pattern_guess` (patterns + MX + safe SMTP probe) as the default, free path.
-`hunter` / `apollo` adapters are optional and config-gated. Every address is verified
-(`email_status`) before it is eligible to send. A `suppression_list` is enforced at enqueue and at
-send. `DELETE /contacts/{id}` performs hard erasure. EU-country contacts get stricter handling
-(documented in `docs/compliance.md`).
+**Decision.** Email resolution produces **candidates** with full provenance
+(`{provider, confidence, verification_method, verification_status, verified_at, provenance}`) from
+three sources: public listings on the company's own site (`public_page`), pattern inference
+(`pattern`), and Hunter.io (`hunter`, config-gated). Apollo is a stub behind the same interface.
+**Every candidate is verified** (syntax → MX → optional SMTP RCPT probe). A candidate is promoted
+to the usable `contacts.email` **only** if it is (a) verified deliverable, or (b) taken verbatim
+from a public listing. A bare pattern guess that cannot be verified is retained **only** as a
+provenance candidate and is never send-eligible. All candidates are kept and ranked by
+confidence — lower-confidence matches are not discarded. `suppression_list` is enforced at write
+time and at send time. `DELETE /contacts/{id}` is a hard erasure + suppression tombstone. EU/UK
+contacts (`companies.hq_country`) are gated `review_required` and never get an auto-promoted
+pattern email. Full policy: `docs/compliance.md`.
 
-**Rationale.** Keeps cost low, keeps a compliant paper trail, avoids sending to invalid/risky
-addresses (protects the sending account).
+**Rationale.** Protects data subjects and the sending account, keeps a defensible audit trail,
+keeps cost near zero (free path first), and still lets the operator add paid providers later.
 
-**Alternatives.** Scrape emails from the web broadly (rejected: quality + legal); only use paid
-enrichment (rejected: cost for a personal tool).
+**Alternatives.** Bare `pattern_guess` as a send-eligible default (rejected by Q1: sending to an
+unverified guessed address is not acceptable); scrape emails broadly (rejected: quality + legal);
+paid-enrichment only (rejected: cost for a personal tool).
 
-**Consequences.** Guessed emails have lower confidence; the operator chooses the confidence
-threshold for sending. Compliance policy must be finalized before M4 ships.
+**Consequences.** Coverage is lower — some contacts will have no send-eligible email until the
+operator adds one or a paid provider is enabled. The `email_candidates` jsonb column on `contacts`
+holds the ranked provenance list; hot fields (`email`, `email_status`, `email_confidence`,
+`email_source`, `email_verified_at`) are promoted from it.
+
+---
+
+## ADR-026 — Contact discovery = two provider registries (people-finding ⟂ email-enrichment)
+
+**Status:** Accepted (M4)
+
+**Context.** M4 must "find engineering decision-makers" *and* "discover and validate public work
+emails", "support multiple providers with confidence scoring and provenance", and stay
+"provider-agnostic so additional providers … can be added later without modifying the core
+pipeline". These are two different jobs with different inputs.
+
+**Decision.** Two independent ports + registries, mirroring `integrations/sources` (ADR-008):
+
+- **`integrations/contacts/` — `ContactSourceProvider`** finds *people*. It takes a company +
+  research context and yields `ContactCandidate` DTOs (name, role_title, profile URLs,
+  `provenance`). v1 providers: `site_pages` (about/team/leadership heuristic scrape) and
+  `job_postings` (names/roles surfaced in tracked JDs). Future: `crunchbase`, `github_org`, etc.
+- **`integrations/enrichment/` — `EmailEnrichmentProvider`** finds *emails for a known person*.
+  It takes `{first, last, full_name, domain, company}` and yields `EmailCandidate` DTOs. v1
+  providers: `pattern` (name×domain permutations), `hunter` (Hunter.io, real, config-gated).
+  Stub: `apollo`. Future: `pdl`, `clearbit`.
+- **`EmailVerifier`** (pure, in `integrations/enrichment/verify.py`) does syntax → MX → optional
+  SMTP probe. Modes `off` / `mx` / `smtp` from `settings["contacts.email_verification_mode"]`
+  (default `mx`; SMTP off by default — a live RCPT probe can harm sender reputation). A
+  `NullEmailVerifier` and a fake keep CI offline.
+
+The pipeline (`pipelines/contact_discovery.py`) is the only orchestrator: fan-out people
+providers → classify/score/dedup → for each contact fan-out enrichment providers → verify →
+rank → promote → persist. Both registries are enabled/configured from `settings`
+(`contacts.people_providers`, `contacts.enrichment_providers`, `providers.config`).
+
+**Rationale.** Same plugin discipline that made discovery extensible; keeps compliance rules
+(ADR-012) in one place (the pipeline), not scattered across providers; providers never touch the
+DB.
+
+**Alternatives.** One combined provider interface (rejected: conflates two concerns, forces every
+provider to implement both); email logic inside `domains/contacts` (rejected: it is an external
+integration and must be fakeable).
+
+**Consequences.** Two small registries and a verifier port to maintain. `dnspython` (MX) and
+`aiosmtplib` (SMTP probe) are new deps; SMTP is opt-in.
+
+---
+
+## ADR-027 — Outreach generation: per-type prompts, LLM-judge personalization score, regenerate-once
+
+**Status:** Accepted (M5)
+
+**Context.** M5 generates a cold email, a LinkedIn connection request, and two follow-ups per
+contact, scores each for personalization, and regenerates weak drafts. It must reuse the M3 LLM
+machinery (router, cache, ledger, budget, versioned prompts, offline echo) and must not implement
+sending.
+
+**Decision.**
+- One versioned prompt per `outreach_type`: `outreach_cold_v1`, `outreach_linkedin_v1`,
+  `outreach_followup_v1` (parametrised by follow-up number), plus `personalization_score_v1`
+  (LLM-as-judge, fixed rubric). Same `prompts/` mechanism and `ai.prompt_versions` override as
+  research.
+- Generation inputs are assembled by `pipelines/outreach_gen.py`: `company_research` sections
+  (overview / technical / hiring_intel / business_intel / why_this_company), the contact
+  (role_category, seniority), and the operator `profile` (headline, summary, skills, projects).
+- **Resume matcher** is deterministic (no AI): company `ai_domains` + research `technical.stack`
+  + the matched job map to a `resumes.key`; fallback is the `is_default` resume.
+- **Personalization score** (Q5): threshold `ai.personalization_threshold` = 70. On a
+  sub-threshold score the pipeline regenerates **once**, feeding the failed checks back into the
+  prompt, keeps the higher-scoring generation, and flags it `needs_review` if still `< 70`. Both
+  generations, their scores, and the failed checks are stored (`outreach_messages` history +
+  `score_breakdown`) for later prompt evaluation. Regeneration happens at most once per draft to
+  bound cost.
+- **Lifecycle**: `outreach_messages.status ∈ {draft, approved, rejected, superseded, sent}`. One
+  active (`draft`/`approved`) message per `(company, contact, type)`; `regenerate` supersedes the
+  prior. `sent` is set by M6, not here. `approve`/`reject` in M5 only move message status — the
+  `email_queue` row is created in M6.
+- **Conversation context**: `parent_message_id` links follow-ups (and later reply drafts) to the
+  originating cold email, so M8 can load a thread's full outreach lineage.
+
+**Rationale.** Mirrors ADR-010/025 exactly — no new integration surface, offline-testable,
+cost-controlled. The one-regeneration rule was the operator's explicit choice (diminishing
+returns, cost).
+
+**Alternatives.** Unbounded regeneration until threshold (rejected: cost, diminishing returns);
+a single mega-prompt for all types (rejected: worse quality, harder to version/evaluate);
+deterministic template outreach (rejected: the whole point is personalization).
+
+**Consequences.** Up to 3 LLM calls per draft (generate + score, then +1 regen). `resumes` and
+`outreach_messages` tables land in `0007`. `applications` stays deferred (ADR-022) — M5 produces
+drafts, not a tracked lifecycle.
 
 ---
 
@@ -604,11 +704,11 @@ Structured-output enforcement uses `response_format: json_object` + one bounded 
 
 | # | Question | Blocks | Leaning |
 |---|---|---|---|
-| Q1 | Final contact-data compliance policy (lawful basis, EU handling, opt-out wording, retention period). | M4 | Legitimate-interest + verify-before-send + suppression + 12-month retention for un-engaged contacts. Needs operator confirmation. |
+| Q1 | ~~Final contact-data compliance policy~~ **Resolved (M4, 2026-09-09):** privacy-first — public data only, provenance on everything, **no guessed emails ever used** (verified-or-public only), verify-before-send, suppression at write + send, opt-out line in every email, EU/UK `review_required` gate, 12-month retention for un-engaged contacts. See `docs/compliance.md` + ADR-012 (now Accepted). | M4 | ✅ done |
 | Q2 | Use a **dedicated Google Workspace domain** for outreach instead of a personal Gmail? Strongly reduces account-suspension blast radius and enables proper SPF/DKIM/DMARC. | M6 | Recommended. Cost ~$6/mo. |
 | Q3 | Should bulk sending ever route through a transactional ESP (e.g. Resend/Postmark) instead of Gmail API, for deliverability + separation? Trade-off: replies then need inbox routing. | M7 | Keep Gmail for v1 (threading + replies are free); revisit if deliverability suffers. |
-| Q4 | Paid enrichment (Hunter/Apollo) — budget approved? Which one? | M4 | Ship `pattern_guess` first; add one paid provider only if hit-rate is poor. |
-| Q5 | Personalization-score threshold + rubric weights — need a small labelled set of "good/bad" emails to calibrate. | M5 | Start at 70/100; tune after 20 labelled examples. |
+| Q4 | ~~Paid enrichment (Hunter/Apollo)~~ **Resolved (M4):** ship `pattern` + MX/SMTP verification and a **fully functional Hunter.io** provider (disabled unless an API key is configured); Apollo stays a stub behind `EmailEnrichmentProvider`. Multiple providers → rank by confidence, keep all candidates with provenance. Pipeline stays provider-agnostic (ADR-026). | M4 | ✅ done |
+| Q5 | ~~Personalization-score threshold + rubric weights~~ **Resolved (M5):** threshold 70/100 with **one** automatic regeneration (failed checks fed back into the prompt, keep the higher score, flag `needs_review` if still low). Store both generations + scores + failure reasons for prompt eval. See ADR-027. | M5 | ✅ done |
 | Q6 | ~~News/context lookup for research~~ **Resolved (M3):** site fetch + tracked job descriptions + discovery `raw_payload` + optional Google News RSS (`ai.news_lookup_enabled`, no API key). Add a paid search API only if grounding proves weak. | M3 | ✅ done |
 | Q7 | Interview stages (`screening/technical/hr/offer`) — entered manually by the operator, or parsed from replies? | M8/M10 | Manual via the pipeline board for v1; reply-parsing is a stretch. |
 

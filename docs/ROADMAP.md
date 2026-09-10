@@ -189,7 +189,7 @@ brief, with cost tracked and caching in place.
 
 ## Phase E — Contacts
 
-### M4 — Automated contact discovery + email resolution
+### M4 — Automated contact discovery + email resolution  — ✅ done (`feat/m4-m5-contact-discovery-outreach`)
 **Goal:** for a researched company, find engineering decision-makers and resolve/verify a
 contactable email.
 
@@ -208,18 +208,32 @@ contactable email.
 
 **Dependencies:** M3 (needs company domain + research context for prioritization).
 
+**Delivered as built**
+- Two provider registries (ADR-026): `integrations/contacts` (`site_pages`, `job_postings` —
+  public pages / JD text) ⟂ `integrations/enrichment` (`pattern`, `hunter` key-gated, `apollo`
+  stub) + `verify.py` (syntax → MX → optional SMTP `RCPT`). `pipelines/contact_discovery`
+  (async fetch / sync persist), `ContactService.ingest`, migration `0006`, the 3 endpoints +
+  Celery + CLI, n8n research→contacts chaining, Contacts-tab UI.
+- **Compliance-first (Q1 / ADR-012 / `docs/compliance.md`)**: public data only, no guessed
+  email ever promoted (verified-or-public), suppression at write, EU/UK `review_required`
+  gate, opt-out line required downstream, 12-month retention.
+
 **Completion criteria**
-- Run contact discovery on 5 researched companies → decision-makers found for the majority,
-  correctly categorized.
-- Pattern-guessed emails get an MX/SMTP verification pass and a confidence score.
-- A suppressed domain yields contacts but **no** eligible email.
-- GDPR: `DELETE /contacts/{id}` hard-erases and suppresses.
+- ☑ Contact discovery finds + categorises decision-makers from public pages / JDs
+  (`test_discovers_decision_maker_and_promotes_verified_email`).
+- ☑ Pattern/enrichment emails get an MX/SMTP verification pass + confidence; only verified or
+  publicly-listed addresses are promoted (`test_unverified_guess_is_not_promoted`).
+- ☑ A suppressed domain yields the contact but **no** eligible email
+  (`test_suppressed_domain_yields_contact_but_no_email`).
+- ☑ EU/UK company → contacts held `review_required`, company not auto-`ready`
+  (`test_eu_company_contacts_flagged_for_review`).
+- ☑ GDPR: `DELETE /contacts/{id}?suppress=true` hard-erases + suppresses (M1 behaviour, retained).
 
 ---
 
 ## Phase F — Outreach generation
 
-### M5 — Personalized outreach + resume matching + scoring
+### M5 — Personalized outreach + resume matching + scoring  — ✅ done (`feat/m4-m5-contact-discovery-outreach`)
 **Goal:** generate cold email, LinkedIn request, and follow-ups for a contact, with the best
 resume attached and a personalization score.
 
@@ -239,12 +253,27 @@ resume attached and a personalization score.
 
 **Dependencies:** M3, M4.
 
+**Delivered as built**
+- `domains/outreach` (`resumes` + `outreach_messages`, `OutreachService`), deterministic
+  `matcher.py` (no AI), 4 versioned prompts + offline echo, `pipelines/outreach_gen.py`
+  (generate → LLM-judge score → regenerate-once → match resume → persist) reusing the M3
+  router / cache / ledger / budget, `integrations/storage` (`LocalResumeStorage`), migration
+  `0007`, the `/outreach*` + `/resumes*` + `outreach-gen:run` API + Celery + CLI, n8n
+  contacts→outreach chaining, and the Outreach tab + Resumes page + needs-attention list.
+- `regenerate` is **synchronous** (one LLM call + score), mirroring `verify-email`, rather than
+  a pollable run — see the PR notes.
+
 **Completion criteria**
-- Generate a full set (cold + 2 follow-ups + LinkedIn) for a contact; each references product,
-  domain, role, and a real research fact.
-- Robotics-profile company → robotics resume auto-selected; LLM company → LLM resume.
-- Editing the body re-scores; regenerate supersedes the prior draft (history kept).
-- Low-score email is visibly flagged.
+- ☑ Generate a full set (cold + LinkedIn + 2 follow-ups) for a contact; follow-ups link to the
+  cold email via `parent_message_id` (`test_generates_full_set_for_a_ready_company`).
+- ☑ Resume auto-selected from `ai_domains` + stack + job title; `general`/default fallback
+  (`test_resume_matcher.py`).
+- ☑ Editing the body flags `edited_by_user`; regenerate supersedes the prior draft, history
+  kept in `generations` (`test_regenerate_message_supersedes_prior`).
+- ☑ Sub-threshold draft regenerates once and is flagged `needs_review`
+  (`test_low_score_regenerates_once_and_flags_needs_review`); budget cap halts the batch
+  (`test_budget_exceeded_halts_the_batch`); re-run is a $0 cache hit
+  (`test_rerun_hits_cache_and_costs_nothing`).
 
 ---
 

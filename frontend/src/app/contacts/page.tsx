@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Badge, EmptyState, Table, Td, Th } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { contactsApi } from "@/lib/api/resources";
-import { EMAIL_STATUSES, ROLE_CATEGORIES, type Contact } from "@/lib/api/types";
+import { EMAIL_STATUSES, ROLE_CATEGORIES, type Contact, type EmailStatus } from "@/lib/api/types";
 import { useCompanyOptions } from "@/lib/use-company-options";
 import { useResourceList } from "@/lib/use-resource-list";
 
@@ -41,6 +41,14 @@ function fields(companyOptions: { value: string; label: string }[]): FieldSpec[]
     { name: "notes", label: "Notes", type: "textarea" },
   ];
 }
+
+const EMAIL_STATUS_CLASS: Record<EmailStatus, string> = {
+  verified: "border-green-500/40 bg-green-500/10 text-green-600 dark:text-green-400",
+  guessed: "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  risky: "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  bounced: "border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400",
+  unknown: "",
+};
 
 export default function ContactsPage() {
   const list = useResourceList<Contact>({ key: "contacts", fetcher: contactsApi.list });
@@ -100,6 +108,7 @@ export default function ContactsPage() {
               <Th>Company</Th>
               <Th>Role</Th>
               <Th>Email</Th>
+              <Th>Status</Th>
               <Th />
             </tr>
           </thead>
@@ -116,7 +125,23 @@ export default function ContactsPage() {
                   </Link>
                 </Td>
                 <Td className="text-muted-foreground">{c.role_title ?? c.role_category}</Td>
-                <Td className="text-muted-foreground">{c.email ?? "—"}</Td>
+                <Td className="text-muted-foreground">
+                  {c.email ?? (
+                    <span className="text-xs">
+                      {c.email_candidates?.length
+                        ? `${c.email_candidates.length} candidate(s)`
+                        : "—"}
+                    </span>
+                  )}
+                </Td>
+                <Td>
+                  <Badge className={EMAIL_STATUS_CLASS[c.email_status]}>{c.email_status}</Badge>
+                  {c.review_status === "review_required" && (
+                    <Badge className="ml-1 border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                      review
+                    </Badge>
+                  )}
+                </Td>
                 <Td className="whitespace-nowrap text-right">
                   <button
                     className="text-xs text-muted-foreground hover:text-foreground"

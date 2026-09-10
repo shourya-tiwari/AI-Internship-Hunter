@@ -25,6 +25,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "sending.warmup": {"enabled": True, "start_cap": 5, "step": 5, "every_days": 2},
     "sending.global_paused": False,
     "sending.bounce_rate_pause_threshold": 0.08,
+    # -- Outreach generation (M5, ADR-027) ----------------------------------
+    "outreach.enabled_types": ["cold_email", "linkedin_request", "follow_up_1", "follow_up_2"],
+    "outreach.batch_limit": 15,
+    # Q5: a sub-threshold draft is regenerated once with the failed checks fed back.
+    "outreach.regenerate_on_low_score": True,
     # -- Follow-ups ---------------------------------------------------------------
     "followups.enabled": True,
     "followups.max": 2,
@@ -33,6 +38,18 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # -- Discovery providers (ADR-008 / ADR-011) -----------------------------
     "providers.enabled": ["greenhouse", "lever", "ashby", "yc"],
     "providers.config": {},
+    # -- Contact discovery + email enrichment (ADR-026 / compliance.md) ------
+    "contacts.people_providers": ["site_pages", "job_postings"],
+    "contacts.enrichment_providers": ["pattern"],
+    # off | mx | smtp  (smtp opens a live RCPT probe - opt in)
+    "contacts.email_verification_mode": "mx",
+    "contacts.smtp_probe_from": "",
+    "contacts.discovery_batch_limit": 20,
+    # a verified pattern/provider email below this confidence is kept as a
+    # candidate but not promoted to contacts.email.
+    "contacts.min_email_confidence": 0.5,
+    # EU/UK contacts are held for manual review before any automated outreach.
+    "contacts.eu_review_required": True,
     # -- AI (ADR-010 / ADR-025) -----------------------------------------------
     "ai.monthly_budget_usd": 20,
     "ai.personalization_threshold": 70,
@@ -42,10 +59,16 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "why_company": "openai:gpt-4o-mini",
         "score": "openai:gpt-4o-mini",
         "classify": "openai:gpt-4o-mini",
+        "outreach_cold": "openai:gpt-4o",
+        "outreach_linkedin": "openai:gpt-4o-mini",
+        "outreach_followup": "openai:gpt-4o-mini",
+        "personalization_score": "openai:gpt-4o-mini",
     },
     "ai.model_fallback": {
         "research": "openrouter:openai/gpt-4o",
         "why_company": "openrouter:openai/gpt-4o-mini",
+        "outreach_cold": "openrouter:openai/gpt-4o",
+        "personalization_score": "openrouter:openai/gpt-4o-mini",
     },
     # Per-model price overrides ({"<model>": [in_per_1m, out_per_1m]}); empty = use the
     # built-in table in integrations/llm/pricing.py.
@@ -72,8 +95,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 # Prefixes that a settings key must start with to be accepted by PATCH /settings.
 KNOWN_PREFIXES: tuple[str, ...] = (
     "sending.",
+    "outreach.",
     "followups.",
     "providers.",
+    "contacts.",
     "ai.",
     "scoring.",
     "notifications.",

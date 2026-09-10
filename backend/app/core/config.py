@@ -76,6 +76,12 @@ class Settings(BaseSettings):
     # Force the deterministic offline provider even if keys are present (tests / demos).
     ai_offline: bool = False
 
+    # -- Outreach / resumes (M5) --------------------------------------------
+    # Where uploaded resume files are stored. Local dir for self-hosted; a
+    # Supabase Storage bucket URI once provisioned (ADR-006). The DB row keeps the
+    # object key; this only says where the bytes live.
+    resume_storage_dir: str = "./var/resumes"
+
     # -- Discovery / crawling (M2) --------------------------------------------
     discovery_user_agent: str = (
         "AIInternshipHunter/0.1 (+https://github.com/shourya-tiwari/AI-Internship-Hunter)"

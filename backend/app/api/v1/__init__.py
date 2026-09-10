@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import analytics, health, meta, pipeline, research
+from app.api.v1 import analytics, health, meta, outreach, pipeline, research
+from app.api.v1 import contacts as contacts_pipeline
 from app.domains.companies.router import router as companies_router
 from app.domains.contacts.router import router as contacts_router
 from app.domains.jobs.router import router as jobs_router
@@ -22,7 +23,9 @@ api_router.include_router(profile_router)
 api_router.include_router(settings_router)
 api_router.include_router(companies_router)
 api_router.include_router(contacts_router)
+api_router.include_router(contacts_pipeline.router)
 api_router.include_router(jobs_router)
 api_router.include_router(research.router)
+api_router.include_router(outreach.router)
 api_router.include_router(pipeline.router)
 api_router.include_router(analytics.router)

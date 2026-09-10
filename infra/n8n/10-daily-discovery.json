@@ -3,13 +3,23 @@
   "nodes": [
     {
       "parameters": {
-        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 9 * * *" }] }
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
       },
       "id": "d10-0000-4000-8000-000000000001",
       "name": "Every day 09:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.1,
-      "position": [180, 320]
+      "position": [
+        180,
+        320
+      ]
     },
     {
       "parameters": {
@@ -18,27 +28,47 @@
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={ \"correlation_id\": \"{{ $execution.id }}\" }",
-        "options": { "timeout": 10000, "retry": { "retry": { "maxTries": 3, "waitBetweenTries": 5000 } } }
+        "options": {
+          "timeout": 10000,
+          "retry": {
+            "retry": {
+              "maxTries": 3,
+              "waitBetweenTries": 5000
+            }
+          }
+        }
       },
       "id": "d10-0000-4000-8000-000000000002",
       "name": "Trigger discovery",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [380, 320]
+      "position": [
+        380,
+        320
+      ]
     },
     {
-      "parameters": { "amount": 30, "unit": "seconds" },
+      "parameters": {
+        "amount": 30,
+        "unit": "seconds"
+      },
       "id": "d10-0000-4000-8000-000000000003",
       "name": "Wait",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [560, 320]
+      "position": [
+        560,
+        320
+      ]
     },
     {
       "parameters": {
@@ -46,27 +76,41 @@
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
           ]
         },
-        "options": { "timeout": 10000 }
+        "options": {
+          "timeout": 10000
+        }
       },
       "id": "d10-0000-4000-8000-000000000004",
       "name": "Poll run",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [740, 320]
+      "position": [
+        740,
+        320
+      ]
     },
     {
       "parameters": {
         "conditions": {
-          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
           "conditions": [
             {
               "id": "still-running",
               "leftValue": "={{ $json.data.status }}",
               "rightValue": "running",
-              "operator": { "type": "string", "operation": "equals" }
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
             }
           ],
           "combinator": "and"
@@ -76,18 +120,27 @@
       "name": "Still running?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [920, 320]
+      "position": [
+        920,
+        320
+      ]
     },
     {
       "parameters": {
         "conditions": {
-          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
           "conditions": [
             {
               "id": "failed",
               "leftValue": "={{ $json.data.status }}",
               "rightValue": "failed",
-              "operator": { "type": "string", "operation": "equals" }
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
             }
           ],
           "combinator": "and"
@@ -97,26 +150,40 @@
       "name": "Discovery failed?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [1100, 420]
+      "position": [
+        1100,
+        420
+      ]
     },
     {
-      "parameters": { "errorMessage": "=Daily discovery run failed: {{ $json.data.error }}" },
+      "parameters": {
+        "errorMessage": "=Daily discovery run failed: {{ $json.data.error }}"
+      },
       "id": "d10-0000-4000-8000-000000000007",
       "name": "Alert: discovery failed",
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
-      "position": [1280, 520]
+      "position": [
+        1280,
+        520
+      ]
     },
     {
       "parameters": {
         "conditions": {
-          "options": { "caseSensitive": true, "typeValidation": "loose" },
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
           "conditions": [
             {
               "id": "has-new",
               "leftValue": "={{ $json.data.stats.companies_new }}",
               "rightValue": 0,
-              "operator": { "type": "number", "operation": "gt" }
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
             }
           ],
           "combinator": "and"
@@ -126,7 +193,10 @@
       "name": "New companies?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [1280, 300]
+      "position": [
+        1280,
+        300
+      ]
     },
     {
       "parameters": {},
@@ -134,7 +204,10 @@
       "name": "Nothing to research",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [1480, 400]
+      "position": [
+        1480,
+        400
+      ]
     },
     {
       "parameters": {
@@ -143,27 +216,47 @@
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={ \"correlation_id\": \"{{ $execution.id }}\" }",
-        "options": { "timeout": 10000, "retry": { "retry": { "maxTries": 3, "waitBetweenTries": 5000 } } }
+        "options": {
+          "timeout": 10000,
+          "retry": {
+            "retry": {
+              "maxTries": 3,
+              "waitBetweenTries": 5000
+            }
+          }
+        }
       },
       "id": "d10-0000-4000-8000-00000000000a",
       "name": "Trigger research",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1480, 220]
+      "position": [
+        1480,
+        220
+      ]
     },
     {
-      "parameters": { "amount": 45, "unit": "seconds" },
+      "parameters": {
+        "amount": 45,
+        "unit": "seconds"
+      },
       "id": "d10-0000-4000-8000-00000000000b",
       "name": "Wait research",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [1660, 220]
+      "position": [
+        1660,
+        220
+      ]
     },
     {
       "parameters": {
@@ -171,27 +264,41 @@
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "=Bearer {{ $env.SERVICE_TOKEN }}" }
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
           ]
         },
-        "options": { "timeout": 10000 }
+        "options": {
+          "timeout": 10000
+        }
       },
       "id": "d10-0000-4000-8000-00000000000c",
       "name": "Poll research",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1840, 220]
+      "position": [
+        1840,
+        220
+      ]
     },
     {
       "parameters": {
         "conditions": {
-          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
           "conditions": [
             {
               "id": "research-running",
               "leftValue": "={{ $json.data.status }}",
               "rightValue": "running",
-              "operator": { "type": "string", "operation": "equals" }
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
             }
           ],
           "combinator": "and"
@@ -201,18 +308,27 @@
       "name": "Research running?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [2020, 220]
+      "position": [
+        2020,
+        220
+      ]
     },
     {
       "parameters": {
         "conditions": {
-          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
           "conditions": [
             {
               "id": "research-failed",
               "leftValue": "={{ $json.data.status }}",
               "rightValue": "failed",
-              "operator": { "type": "string", "operation": "equals" }
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
             }
           ],
           "combinator": "and"
@@ -222,66 +338,645 @@
       "name": "Research failed?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [2200, 320]
+      "position": [
+        2200,
+        320
+      ]
     },
     {
-      "parameters": { "errorMessage": "=Daily research run failed: {{ $json.data.error }}" },
+      "parameters": {
+        "errorMessage": "=Daily research run failed: {{ $json.data.error }}"
+      },
       "id": "d10-0000-4000-8000-00000000000f",
       "name": "Alert: research failed",
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
-      "position": [2380, 420]
+      "position": [
+        2380,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/stages/contact-discovery:run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"correlation_id\": \"{{ $execution.id }}\" }",
+        "options": {
+          "timeout": 10000,
+          "retry": {
+            "retry": {
+              "maxTries": 3,
+              "waitBetweenTries": 5000
+            }
+          }
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000011",
+      "name": "Trigger contact discovery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2560,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 45,
+        "unit": "seconds"
+      },
+      "id": "d10-0000-4000-8000-000000000012",
+      "name": "Wait contacts",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2740,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/runs/{{ $('Trigger contact discovery').item.json.data.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000013",
+      "name": "Poll contacts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2920,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "contacts-running",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "running",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000014",
+      "name": "Contacts running?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3100,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "contacts-failed",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "failed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000015",
+      "name": "Contacts failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3280,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Daily contact-discovery run failed: {{ $json.data.error }}"
+      },
+      "id": "d10-0000-4000-8000-000000000016",
+      "name": "Alert: contact discovery failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        3460,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/stages/outreach-gen:run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"correlation_id\": \"{{ $execution.id }}\" }",
+        "options": {
+          "timeout": 10000,
+          "retry": {
+            "retry": {
+              "maxTries": 3,
+              "waitBetweenTries": 5000
+            }
+          }
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000018",
+      "name": "Trigger outreach gen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3460,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 45,
+        "unit": "seconds"
+      },
+      "id": "d10-0000-4000-8000-000000000019",
+      "name": "Wait outreach",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3640,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_API_BASE_URL }}/api/v1/pipeline/runs/{{ $('Trigger outreach gen').item.json.data.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SERVICE_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000020",
+      "name": "Poll outreach",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3820,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "outreach-running",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "running",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000021",
+      "name": "Outreach running?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4000,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "outreach-failed",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "failed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d10-0000-4000-8000-000000000022",
+      "name": "Outreach failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4180,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Daily outreach-gen run failed: {{ $json.data.error }}"
+      },
+      "id": "d10-0000-4000-8000-000000000023",
+      "name": "Alert: outreach-gen failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        4360,
+        420
+      ]
     },
     {
       "parameters": {},
-      "id": "d10-0000-4000-8000-000000000010",
-      "name": "Pipeline complete (contact discovery in M4)",
+      "id": "d10-0000-4000-8000-000000000024",
+      "name": "Outreach done (drafts await approval)",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [2380, 220]
+      "position": [
+        4360,
+        220
+      ]
     }
   ],
   "connections": {
-    "Every day 09:00": { "main": [[{ "node": "Trigger discovery", "type": "main", "index": 0 }]] },
-    "Trigger discovery": { "main": [[{ "node": "Wait", "type": "main", "index": 0 }]] },
-    "Wait": { "main": [[{ "node": "Poll run", "type": "main", "index": 0 }]] },
-    "Poll run": { "main": [[{ "node": "Still running?", "type": "main", "index": 0 }]] },
+    "Every day 09:00": {
+      "main": [
+        [
+          {
+            "node": "Trigger discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger discovery": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Poll run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll run": {
+      "main": [
+        [
+          {
+            "node": "Still running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Still running?": {
       "main": [
-        [{ "node": "Wait", "type": "main", "index": 0 }],
-        [{ "node": "Discovery failed?", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Discovery failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Discovery failed?": {
       "main": [
-        [{ "node": "Alert: discovery failed", "type": "main", "index": 0 }],
-        [{ "node": "New companies?", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Alert: discovery failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "New companies?",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "New companies?": {
       "main": [
-        [{ "node": "Trigger research", "type": "main", "index": 0 }],
-        [{ "node": "Nothing to research", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Trigger research",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing to research",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
-    "Trigger research": { "main": [[{ "node": "Wait research", "type": "main", "index": 0 }]] },
-    "Wait research": { "main": [[{ "node": "Poll research", "type": "main", "index": 0 }]] },
-    "Poll research": { "main": [[{ "node": "Research running?", "type": "main", "index": 0 }]] },
+    "Trigger research": {
+      "main": [
+        [
+          {
+            "node": "Wait research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait research": {
+      "main": [
+        [
+          {
+            "node": "Poll research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll research": {
+      "main": [
+        [
+          {
+            "node": "Research running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Research running?": {
       "main": [
-        [{ "node": "Wait research", "type": "main", "index": 0 }],
-        [{ "node": "Research failed?", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Wait research",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Research failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Research failed?": {
       "main": [
-        [{ "node": "Alert: research failed", "type": "main", "index": 0 }],
-        [{ "node": "Pipeline complete (contact discovery in M4)", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Alert: research failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Trigger contact discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger contact discovery": {
+      "main": [
+        [
+          {
+            "node": "Wait contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait contacts": {
+      "main": [
+        [
+          {
+            "node": "Poll contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll contacts": {
+      "main": [
+        [
+          {
+            "node": "Contacts running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contacts running?": {
+      "main": [
+        [
+          {
+            "node": "Wait contacts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Contacts failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contacts failed?": {
+      "main": [
+        [
+          {
+            "node": "Alert: contact discovery failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Trigger outreach gen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger outreach gen": {
+      "main": [
+        [
+          {
+            "node": "Wait outreach",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait outreach": {
+      "main": [
+        [
+          {
+            "node": "Poll outreach",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll outreach": {
+      "main": [
+        [
+          {
+            "node": "Outreach running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outreach running?": {
+      "main": [
+        [
+          {
+            "node": "Wait outreach",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outreach failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outreach failed?": {
+      "main": [
+        [
+          {
+            "node": "Alert: outreach-gen failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outreach done (drafts await approval)",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     }
   },
-  "settings": { "executionOrder": "v1" },
+  "settings": {
+    "executionOrder": "v1"
+  },
   "active": false,
   "pinData": {},
-  "tags": ["discovery", "research", "m3"]
+  "tags": [
+    "discovery",
+    "research",
+    "m3"
+  ]
 }

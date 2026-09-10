@@ -77,7 +77,7 @@ def test_service_token_trigger_is_recorded_as_n8n(
 
 
 def test_unknown_stage_is_404(client: TestClient, owner_headers: Headers) -> None:
-    resp = client.post("/api/v1/pipeline/stages/outreach-gen:run", json={}, headers=owner_headers)
+    resp = client.post("/api/v1/pipeline/stages/nonexistent:run", json={}, headers=owner_headers)
     assert resp.status_code == 404
 
 

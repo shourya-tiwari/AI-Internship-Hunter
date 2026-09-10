@@ -56,6 +56,35 @@ class EchoLLMProvider:
                 ],
                 "confidence": 0.1,
             }
+        elif purpose.startswith("outreach_"):
+            is_linkedin = purpose == "outreach_linkedin"
+            body = {
+                "subject": "" if is_linkedin else f"Internship - contributing at {company}",
+                "body": (
+                    f"[offline] Hi, I've been following {company}'s work ({tag}) and would love "
+                    "to help as an intern. Configure OPENAI_API_KEY for a real draft. "
+                    "If you'd rather I not follow up, just reply STOP."
+                ),
+                "why_this_company": [f"[offline] {company} matches your target space."],
+                "talking_points": ["[offline] no real analysis in offline mode"],
+            }
+        elif purpose == "personalization_score":
+            checks = [
+                {"label": "mentions_product", "passed": True},
+                {"label": "mentions_ai_domain", "passed": True},
+                {"label": "mentions_recipient_role", "passed": False},
+                {"label": "references_specific_fact", "passed": True},
+                {"label": "specific_contribution", "passed": False},
+                {"label": "right_length_and_tone", "passed": True},
+                {"label": "has_clear_ask", "passed": True},
+                {"label": "has_opt_out", "passed": True},
+            ]
+            passed = sum(1 for c in checks if c["passed"])
+            body = {
+                "score": round(100 * passed / len(checks)),
+                "checks": checks,
+                "notes": "[offline] deterministic stub score",
+            }
         else:
             body = {
                 "overview": {

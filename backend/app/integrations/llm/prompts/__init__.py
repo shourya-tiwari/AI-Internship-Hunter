@@ -22,6 +22,10 @@ _PROMPT_DIR = Path(__file__).parent
 ACTIVE_PROMPTS: dict[str, str] = {
     "research": "research_v1",
     "why_company": "why_company_v1",
+    "outreach_cold": "outreach_cold_v1",
+    "outreach_linkedin": "outreach_linkedin_v1",
+    "outreach_followup": "outreach_followup_v1",
+    "personalization_score": "personalization_score_v1",
 }
 
 

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.domains.contacts.enums import SENIORITIES, EmailStatus, RoleCategory
+from app.domains.contacts.enums import SENIORITIES, EmailStatus, ReviewStatus, RoleCategory
 
 _Name = Annotated[str, Field(min_length=1, max_length=200)]
 
@@ -53,6 +53,7 @@ class ContactUpdate(BaseModel):
     github_url: str | None = None
     email: EmailStr | None = None
     email_status: EmailStatus | None = None
+    review_status: ReviewStatus | None = None
     notes: str | None = None
 
     @field_validator("seniority")
@@ -79,6 +80,12 @@ class ContactRead(BaseModel):
     email_source: str | None
     email_status: EmailStatus
     email_confidence: float | None
+    email_verified_at: datetime | None = None
+    email_verification_method: str | None = None
+    email_candidates: list[dict[str, Any]] = Field(default_factory=list)
+    provenance: list[dict[str, Any]] = Field(default_factory=list)
+    discovery_source: str | None = None
+    review_status: str = "ok"
     discovery_score: float | None
     notes: str | None
     created_at: datetime

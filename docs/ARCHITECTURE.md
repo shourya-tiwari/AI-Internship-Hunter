@@ -264,7 +264,29 @@ An optional LLM pass only re-ranks the top N borderline cases.
 | Caching + ledger | `domains/ai` owns `llm_calls` (kept out of `integrations/llm` so the import boundary holds). `cache_key = sha256(prompt_version + normalized_context)`, `unique`; a hit costs $0 and writes no new row. Every real call writes tokens + `cost_usd` (from `pricing.py`, `ai.model_prices`-overridable). `AiLedgerService.check_budget()` halts a stage when the current-month spend reaches `ai.monthly_budget_usd`. |
 | Structured output | `response_format: json_object` + lenient Pydantic models + one bounded repair retry → status `ok` / `repaired` / `failed`; a `failed` item stores **no** `company_research` row. |
 | Grounding | Context builder (`pipelines/research_context.py`): company site text (home/about/careers), tracked job descriptions, discovery `raw_payload`, optional Google News RSS — each block tagged with its source URL; output stores `sources[]` and each "Why This Company" bullet must trace to one. Best-effort / offline-degradable. |
-| Personalization score | LLM-as-judge with a fixed rubric returning `{score, checks[]}`; `< threshold` flags the message for regeneration. Rubric versioned like prompts. |
+| Personalization score | LLM-as-judge with a fixed 8-check rubric returning `{score, checks[]}` (`personalization_score_v1`). `< ai.personalization_threshold` (default 70) triggers **one** regeneration with the failed checks fed back; the higher-scoring draft wins and is flagged `needs_review` if still low. Both attempts are kept in `outreach_messages.generations`. |
+| Outreach generation | `pipelines/outreach_gen.py` (M5, ADR-027) — for each `ready` company with a verified engineering decision-maker: assemble grounding (research sections + "why this company" + contact role + operator profile + projects) → generate `cold_email` / `linkedin_request` / `follow_up_1` / `follow_up_2` (each its own versioned prompt) → score → regenerate-once → attach the resume the deterministic `matcher.py` picks → persist via `OutreachService`. Follow-ups carry `parent_message_id` to the cold email. Same router / cache / ledger / budget as research; `sent` status is M6's to set. |
+
+---
+
+## 5b. Contact discovery `[ADR-026]` `[ADR-012]`
+
+Two **separate** provider registries behind their own protocols (M4):
+
+- `integrations/contacts` — *people-finding*: `site_pages` (team / about / leadership pages),
+  `job_postings` (names + addresses in JD text). Public sources only; every candidate carries
+  `provenance`.
+- `integrations/enrichment` — *work-email resolution*: `pattern` (first/last @ domain), `hunter`
+  (fully functional, disabled without an API key), `apollo` (stub). `verify.py` runs syntax → MX
+  → optional SMTP `RCPT` and returns a status + confidence.
+
+`pipelines/contact_discovery.py` fetches async (people + enrichment + verification), then persists
+synchronously through `ContactService.ingest` (classify → dedup → merge candidates → score).
+**Compliance is enforced in the domain service, not the pipeline** (`docs/compliance.md`): only a
+**verified or publicly-listed** address is ever promoted to `contacts.email`; a bare pattern guess
+stays a candidate. Suppressed domains yield the contact but no email. EU/UK contacts are written
+`review_status = review_required` and do not advance the company to `ready` until the operator
+clears them.
 
 ---
 

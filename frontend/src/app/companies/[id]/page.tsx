@@ -7,6 +7,8 @@ import { useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { CompanyResearchPanel } from "@/components/company-research";
+import { ContactsPanel } from "@/components/contacts-panel";
+import { OutreachPanel } from "@/components/outreach-panel";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog, type FieldSpec } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
@@ -33,7 +35,7 @@ import {
 } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
 
-type Tab = "overview" | "research" | "jobs" | "contacts";
+type Tab = "overview" | "research" | "jobs" | "contacts" | "outreach";
 
 const COMPANY_FIELDS: FieldSpec[] = [
   { name: "name", label: "Name", type: "text", required: true },
@@ -117,7 +119,7 @@ export default function CompanyDetailPage() {
       </header>
 
       <nav className="mb-4 flex gap-4 border-b border-border text-sm">
-        {(["overview", "research", "jobs", "contacts"] as Tab[]).map((t) => (
+        {(["overview", "research", "jobs", "contacts", "outreach"] as Tab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -172,6 +174,8 @@ export default function CompanyDetailPage() {
 
       {tab === "research" && c && <CompanyResearchPanel companyId={id} />}
 
+      {tab === "outreach" && c && <OutreachPanel companyId={id} />}
+
       {tab === "jobs" && (
         <>
           <div className="mb-3 flex justify-end">
@@ -191,25 +195,14 @@ export default function CompanyDetailPage() {
         </>
       )}
 
-      {tab === "contacts" && (
+      {tab === "contacts" && c && (
         <>
           <div className="mb-3 flex justify-end">
-            <Button onClick={() => setAddingContact(true)}>Add contact</Button>
+            <Button variant="outline" onClick={() => setAddingContact(true)}>
+              Add contact manually
+            </Button>
           </div>
-          <SubTable
-            loading={contacts.isLoading}
-            rows={contacts.data?.data ?? []}
-            empty="No contacts for this company."
-            columns={[
-              { header: "Name", cell: (p) => p.full_name },
-              { header: "Role", cell: (p) => p.role_title ?? p.role_category },
-              { header: "Email", cell: (p) => p.email ?? "—" },
-              {
-                header: "Decision-maker",
-                cell: (p) => (p.is_decision_maker ? "yes" : "no"),
-              },
-            ]}
-          />
+          <ContactsPanel companyId={id} />
         </>
       )}
 
