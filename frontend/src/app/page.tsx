@@ -181,6 +181,7 @@ export default function DashboardPage() {
           </section>
 
           <section className="mt-6 grid gap-4 lg:grid-cols-2">
+            <DailyReportCard />
             <AiSpendWidget />
             <Card>
               <CardTitle>CSV export</CardTitle>
@@ -206,6 +207,36 @@ export default function DashboardPage() {
         </>
       )}
     </AppShell>
+  );
+}
+
+function DailyReportCard() {
+  const { token } = useAuth();
+  const report = useQuery({
+    queryKey: ["report", "daily"],
+    queryFn: () => analyticsApi.report(token, "daily"),
+    enabled: Boolean(token),
+    retry: false,
+  });
+  return (
+    <Card>
+      <CardTitle>Latest daily report</CardTitle>
+      {report.data ? (
+        <>
+          <p className="mt-2 text-xs text-muted-foreground">{report.data.period_key}</p>
+          <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-xs text-muted-foreground">
+            {report.data.rendered_md.split("\n").slice(0, 12).join("\n")}
+          </pre>
+          <Link href="/reports" className="mt-2 inline-block text-sm text-primary hover:underline">
+            Open reports →
+          </Link>
+        </>
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">
+          No report generated yet — runs after <code>daily-report:run</code>.
+        </p>
+      )}
+    </Card>
   );
 }
 

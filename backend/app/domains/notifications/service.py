@@ -13,6 +13,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -22,6 +23,7 @@ from app.core.errors import NotFoundError
 from app.core.events import HIGH_SIGNAL_EVENTS, DomainEvent
 from app.core.logging import get_logger
 from app.core.pagination import PageParams
+from app.core.resilience import CircuitBreaker, CircuitOpenError
 from app.core.responses import PageMeta
 from app.domains.email.oauth_service import OAuthTokenService
 from app.domains.notifications.enums import CHANNELS, NotificationStatus
@@ -135,8 +137,21 @@ class NotificationService:
                 stats["skipped"] += 1
                 self._session.commit()
                 continue
+            breaker = CircuitBreaker(f"notify:{row.channel}", fail_max=5, reset_after=120.0)
             try:
-                await provider.send(OutgoingNotification(row.title, row.body, row.url))
+                await breaker.call(
+                    partial(provider.send, OutgoingNotification(row.title, row.body, row.url)),
+                    count_as_failure=NotifyTransientError,
+                )
+            except CircuitOpenError as exc:
+                # upstream is down - leave the row deliverable, try again next tick
+                row.last_error = str(exc)[:1000]
+                row.next_attempt_at = now + timedelta(seconds=120)
+                if row.status == NotificationStatus.PENDING.value:
+                    row.status = NotificationStatus.RETRYING.value
+                stats["retrying"] += 1
+                self._session.commit()
+                continue
             except (NotifyPermanentError, NotifyConfigError) as exc:
                 row.status = NotificationStatus.FAILED.value
                 row.last_error = str(exc)[:1000]

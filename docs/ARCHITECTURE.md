@@ -80,6 +80,9 @@ backend/
       config.py             # pydantic-settings, env-driven
       db.py                 # engine, session, base
       events.py             # in-process domain-event bus (ADR-031); leaf module
+      resilience.py         # retry_async + CircuitBreaker for external calls (ADR-033); leaf
+      ratelimit.py          # token-bucket ASGI middleware (M11); leaf
+      observability.py      # optional OpenTelemetry wiring (M11); inert unless OTEL_ENABLED
       security.py           # Supabase JWT verify, service-token auth for n8n
       logging.py            # structlog JSON logging + correlation id
       errors.py             # domain exception types → problem+json
@@ -98,6 +101,7 @@ backend/
       applications/         # lifecycle / pipeline board
       notifications/        # event-bus consumer → routed rows → Beat delivery loop (ADR-031)
       analytics/            # activity_log (searchable timeline) + read-only dashboard + reports (ADR-032)
+      ops/                  # dead_letter_tasks, idempotency_keys, metrics/diagnostics, GDPR (ADR-033/034)
       profile/              # candidate profile, resumes, settings/feature flags
     pipelines/
       base.py               # RunTracker: owns pipeline_runs + stage_runs, partial-failure, cancel
@@ -110,6 +114,7 @@ backend/
       reply_scan.py
       followups.py
       reporting.py
+      retention.py          # M11: bounded per-table purge + 12-month unengaged-contact deletion
     integrations/
       sources/
         base.py             # SourceProvider protocol
@@ -439,6 +444,39 @@ stays a leaf (stdlib + sqlalchemy only). 14 event constants:
 
 ---
 
+## 9c. Production hardening  — M11 as built `[ADR-033 / ADR-034]`
+
+- **Resilience.** `core/resilience.py` (leaf) — `retry_async` (tenacity) + a process-local
+  `CircuitBreaker`. Every external call is now (retry with backoff) + (breaker): the LLM router
+  (per provider key), the Gmail dispatcher send, and each notification channel. When a breaker is
+  open the call fast-fails with the same typed transient error, so the existing retry/backoff and
+  the `pipeline_failed` / `sending_auto_paused` notifications still fire. Breaker state → `/metrics`
+  + `/admin/diagnostics`.
+- **Dead-letter queue.** Pipeline-stage Celery tasks run on `ResilientTask`: `autoretry_for` a
+  fixed set of infra errors (DB / broker connectivity) with exponential backoff; `on_failure`
+  writes `dead_letter_tasks` (`RunCancelled` excluded). The operator inspects `/ops`, then
+  requeues (re-dispatch via a **fixed task-name allow-list**) or discards — either way the row is
+  hard-deleted, so the table only holds unhandled failures. The Beat loops (`drain_email_queue`,
+  `deliver_notifications`) self-heal each tick and are not on `ResilientTask`.
+- **Idempotency.** `idempotency_keys` + one `_trigger()` helper behind every `POST /stages/*:run`.
+  Lookup runs after auth; a hit replays the stored `202`; a miss stores the key in the **same
+  transaction** as the `pipeline_runs` row. Scoped `(key, method, path)`.
+- **Retention.** `pipelines/retention.py` + `retention:run` — bounded per-table `DELETE`/`UPDATE`,
+  windows from `settings.retention.*` **floored in code**, `dry_run`, every run a `pipeline_runs`
+  row. n8n `40-retention` (03:00) is primary; `run_retention_beat` (03:17) is the fallback.
+  `suppression_list` is never touched. GDPR: `domains/ops/gdpr.py` (`/gdpr/export`, `/gdpr/erase`).
+- **Deliverability.** `domains/email/compliance.ensure_opt_out_footer` in the dispatcher guarantees
+  an opt-out line on every send; suppression is re-checked at `enqueue` and again pre-send.
+- **Observability.** `MetricsService` — hand-rolled Prometheus text + JSON snapshot (no
+  `prometheus_client`). `/health/ready` gains gmail + worker-heartbeat checks. Optional OTel
+  (`core/observability.py`, `[otel]` extra) auto-instruments FastAPI / httpx / SQLAlchemy / Celery;
+  inert unless `OTEL_ENABLED`.
+- **Rate limiting.** `core/ratelimit.py` — token-bucket ASGI middleware, `/health` exempt.
+- **Deploy.** `infra/deploy.sh` (build → migrate one-shot → roll → health gate),
+  `infra/n8n/import-workflows.sh`, `infra/loadtest/`. See `docs/DEPLOYMENT.md` / `docs/RUNBOOK.md`.
+
+---
+
 ## 10. Scheduling responsibilities
 
 | Cadence | Owner | Job |
@@ -450,6 +488,8 @@ stays a leaf (stdlib + sqlalchemy only). 14 event constants:
 | Every 30 min | **Celery Beat** | `refresh_gmail_token` — refresh the access token ahead of expiry (M6); M8 adds Gmail watch renewal here |
 | Every 1 min | **Celery Beat** | `deliver_notifications` — send `pending`/`retrying` notification rows with exponential backoff (M9) |
 | Daily 06:30 | **n8n** | `30-daily-report` — `daily-report:run` → poll → alert on failure (M10) |
+| Daily 03:00 | **n8n** | `40-retention` — `retention:run` (daily Idempotency-Key) → poll → alert (M11) |
+| Daily 03:17 | **Celery Beat** | `run_retention_beat` — retention purge fallback if n8n is down (M11) |
 | Every 30 min | **n8n** | `20-sending-monitor` — alert if `global_paused` or any `failed` rows (Beat does the work; n8n only watches) |
 | On demand | UI / CLI | any stage, via the same endpoints n8n uses |
 

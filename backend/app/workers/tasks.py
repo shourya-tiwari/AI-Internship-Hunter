@@ -1,4 +1,11 @@
-"""Celery tasks."""
+"""Celery tasks.
+
+Pipeline-stage tasks run on :class:`ResilientTask` (M11): transient infra errors
+(DB / broker connectivity) auto-retry with exponential backoff; anything that
+still fails - or a non-retryable error - is written to ``dead_letter_tasks`` by
+``on_failure`` and can be requeued from ``/admin/dead-letters``. ``RunCancelled``
+is never dead-lettered (it is an operator action, not a fault).
+"""
 
 from __future__ import annotations
 
@@ -7,7 +14,9 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
 
+import redis.exceptions as redis_exc
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.db import session_scope
@@ -18,6 +27,56 @@ logger = get_logger(__name__)
 
 #: Overridable in tests so the eager task can join the test transaction.
 session_factory: Callable[[], AbstractContextManager[Session]] = session_scope
+
+#: infra errors worth an automatic retry (vs. a bug, which should dead-letter fast)
+RETRYABLE_INFRA: tuple[type[BaseException], ...] = (
+    OperationalError,
+    DBAPIError,
+    redis_exc.ConnectionError,
+    redis_exc.TimeoutError,
+    ConnectionError,
+    TimeoutError,
+)
+
+
+class ResilientTask(celery_app.Task):  # type: ignore[misc]
+    """Base task: retry infra blips, dead-letter the rest."""
+
+    autoretry_for = RETRYABLE_INFRA
+    retry_backoff = True
+    retry_backoff_max = 600
+    retry_jitter = True
+    max_retries = 3
+    acks_late = True
+
+    def on_failure(
+        self,
+        exc: BaseException,
+        task_id: str,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        einfo: Any,
+    ) -> None:
+        from app.pipelines.base import RunCancelled
+
+        if isinstance(exc, RunCancelled):
+            return
+        try:
+            from app.domains.ops.deadletter import DeadLetterService
+
+            with session_scope() as session:
+                DeadLetterService(session).record(
+                    task_name=self.name,
+                    task_id=task_id,
+                    args=list(args),
+                    kwargs=dict(kwargs),
+                    error=f"{type(exc).__name__}: {exc}",
+                    traceback=str(einfo) if einfo is not None else None,
+                    retries=int(getattr(self.request, "retries", 0) or 0),
+                    correlation_id=kwargs.get("correlation_id"),
+                )
+        except Exception:  # never let DLQ bookkeeping mask the original failure
+            logger.exception("dead_letter_record_failed", task=self.name)
 
 
 def _fail_run(session: Session, run: Any, exc: BaseException) -> None:
@@ -83,7 +142,7 @@ def heartbeat() -> dict[str, Any]:
     return {"ok": True, "db_ok": db_ok}
 
 
-@celery_app.task(name="workers.run_discovery")  # type: ignore[untyped-decorator]
+@celery_app.task(name="workers.run_discovery", base=ResilientTask)  # type: ignore[untyped-decorator]
 def run_discovery_task(
     run_id: str, provider_keys: list[str] | None = None, correlation_id: str | None = None
 ) -> dict[str, Any]:
@@ -106,7 +165,7 @@ def run_discovery_task(
     return {"ok": True, "stats": stats}
 
 
-@celery_app.task(name="workers.run_contact_discovery")  # type: ignore[untyped-decorator]
+@celery_app.task(name="workers.run_contact_discovery", base=ResilientTask)  # type: ignore[untyped-decorator]
 def run_contact_discovery_task(
     run_id: str,
     company_ids: list[str] | None = None,
@@ -132,7 +191,7 @@ def run_contact_discovery_task(
     return {"ok": True, "stats": stats}
 
 
-@celery_app.task(name="workers.run_outreach_gen")  # type: ignore[untyped-decorator]
+@celery_app.task(name="workers.run_outreach_gen", base=ResilientTask)  # type: ignore[untyped-decorator]
 def run_outreach_gen_task(
     run_id: str,
     company_ids: list[str] | None = None,
@@ -158,7 +217,7 @@ def run_outreach_gen_task(
     return {"ok": True, "stats": stats}
 
 
-@celery_app.task(name="workers.run_reply_scan")  # type: ignore[untyped-decorator]
+@celery_app.task(name="workers.run_reply_scan", base=ResilientTask)  # type: ignore[untyped-decorator]
 def run_reply_scan_task(run_id: str, correlation_id: str | None = None) -> dict[str, Any]:
     """Poll Gmail for inbound replies (M8)."""
     from app.pipelines.models import PipelineRun
@@ -179,7 +238,7 @@ def run_reply_scan_task(run_id: str, correlation_id: str | None = None) -> dict[
     return {"ok": True, "stats": stats}
 
 
-@celery_app.task(name="workers.run_followups")  # type: ignore[untyped-decorator]
+@celery_app.task(name="workers.run_followups", base=ResilientTask)  # type: ignore[untyped-decorator]
 def run_followups_task(run_id: str, correlation_id: str | None = None) -> dict[str, Any]:
     """Draft replies, schedule due follow-ups, close exhausted threads (M8)."""
     from app.pipelines.followups import run_followups_sync
@@ -200,7 +259,7 @@ def run_followups_task(run_id: str, correlation_id: str | None = None) -> dict[s
     return {"ok": True, "stats": stats}
 
 
-@celery_app.task(name="workers.run_research")  # type: ignore[untyped-decorator]
+@celery_app.task(name="workers.run_research", base=ResilientTask)  # type: ignore[untyped-decorator]
 def run_research_task(
     run_id: str,
     company_ids: list[str] | None = None,
@@ -240,7 +299,7 @@ def deliver_notifications() -> dict[str, Any]:
     return {"ok": True, "stats": stats}
 
 
-@celery_app.task(name="workers.run_reporting")  # type: ignore[untyped-decorator]
+@celery_app.task(name="workers.run_reporting", base=ResilientTask)  # type: ignore[untyped-decorator]
 def run_reporting_task(
     run_id: str, kinds: list[str] | None = None, correlation_id: str | None = None
 ) -> dict[str, Any]:
@@ -261,3 +320,61 @@ def run_reporting_task(
             raise
     logger.info("reporting_done", run_id=run_id)
     return {"ok": True, "stats": stats}
+
+
+@celery_app.task(name="workers.run_retention", base=ResilientTask)  # type: ignore[untyped-decorator]
+def run_retention_task(
+    run_id: str, dry_run: bool = False, correlation_id: str | None = None
+) -> dict[str, Any]:
+    """Purge stale activity_log / llm_calls / raw payloads + unengaged contacts (M11)."""
+    from app.pipelines.models import PipelineRun
+    from app.pipelines.retention import run_retention_sync
+
+    bind_correlation_id(correlation_id)
+    with session_factory() as session:
+        run = session.get(PipelineRun, uuid.UUID(run_id))
+        if run is None:
+            logger.warning("retention_run_missing", run_id=run_id)
+            return {"ok": False, "reason": "run not found"}
+        try:
+            stats = run_retention_sync(session, run, dry_run=dry_run)
+        except Exception as exc:
+            _fail_run(session, run, exc)
+            raise
+    logger.info("retention_done", run_id=run_id)
+    return {"ok": True, "stats": stats}
+
+
+@celery_app.task(name="workers.run_retention_beat")  # type: ignore[untyped-decorator]
+def run_retention_beat() -> dict[str, Any]:
+    """Beat fallback: create a run + purge, so retention survives n8n downtime (M11)."""
+    from app.pipelines.base import new_run
+    from app.pipelines.retention import RETENTION_KIND, run_retention_sync
+
+    bind_correlation_id(None)
+    with session_factory() as session:
+        run = new_run(session, kind=RETENTION_KIND, trigger="beat")
+        session.flush()
+        stats = run_retention_sync(session, run, dry_run=False)
+    logger.info("retention_beat_done", stats=stats)
+    return {"ok": True, "stats": stats}
+
+
+# -- dead-letter requeue wiring (M11) ---------------------------------------
+def _register_requeue_dispatchers() -> None:
+    from app.domains.ops.deadletter import register_requeue
+
+    for task in (
+        run_discovery_task,
+        run_contact_discovery_task,
+        run_outreach_gen_task,
+        run_reply_scan_task,
+        run_followups_task,
+        run_research_task,
+        run_reporting_task,
+        run_retention_task,
+    ):
+        register_requeue(task.name, task.delay)
+
+
+_register_requeue_dispatchers()

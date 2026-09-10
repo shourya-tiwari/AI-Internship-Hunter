@@ -483,8 +483,22 @@ inline-SVG bar/line/funnel charts), Activity timeline page, CSV export buttons.
 
 ## Phase J — Hardening & release
 
-### M11 — Production hardening
+### M11 — Production hardening ✅
 **Goal:** the system is resilient, compliant, observable, and deployable by one command.
+
+**As built (ADR-033 / ADR-034):** `core/resilience.py` circuit breaker + `retry_async` on the LLM
+router / Gmail dispatcher / notification channels; `dead_letter_tasks` + `ResilientTask` (autoretry
+infra errors → `on_failure` → DLQ, allow-listed requeue) + `/admin/dead-letters*` + `/ops` UI;
+`idempotency_keys` replay on every `POST /stages/*:run` (stored in the run's txn);
+`pipelines/retention.py` + `retention:run` stage + `40-retention` cron (activity_log / llm_calls /
+raw_payload / pipeline_runs / notifications / idempotency_keys purge, floored windows, `dry_run`) +
+12-month unengaged-contact hard-delete-and-suppress; `GET /gdpr/export` + `POST /gdpr/erase`;
+`domains/email/compliance.ensure_opt_out_footer` guarantees an opt-out line on every send;
+hand-rolled `/metrics` (Prometheus) + `/admin/diagnostics`; `/health/ready` gains gmail + worker
+checks; optional OpenTelemetry (`[otel]` extra, `OTEL_ENABLED`); token-bucket API rate limiter;
+`infra/deploy.sh` (one-command build→migrate→roll→health-gate), `infra/n8n/import-workflows.sh`,
+`infra/loadtest/`. Migration `0011`. Docs: `DEPLOYMENT.md`, `RUNBOOK.md`, `SECURITY.md`,
+`DELIVERABILITY.md`. **Security review: no HIGH/MEDIUM findings.**
 
 **Scope**
 - Retry/backoff/circuit-breaker audit on every external call; dead-letter for exhausted Celery

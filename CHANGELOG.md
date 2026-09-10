@@ -6,6 +6,61 @@ All notable changes to **AI Internship Hunter**. Milestone-based (see
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/). This project has
 no public release cadence yet; each milestone lands on `main` behind a PR.
 
+## [1.0.0] — 2026-09-10
+
+First tagged release. M0–M11 complete. See the milestone sections below for the full history;
+this entry covers M11 (production hardening).
+
+### M11 — Production hardening (ADR-033 / ADR-034)
+
+**Added**
+- **`core/resilience.py`** — `retry_async` (tenacity) + a process-local `CircuitBreaker` (open
+  after N consecutive failures, half-open after a cooldown; `count_as_failure` narrows what trips
+  it). Wrapped around the LLM router (per provider), the Gmail dispatcher send, and every
+  notification channel. State exposed via `all_breakers()`.
+- **`dead_letter_tasks`** + `DeadLetterService` (migration `0011`). Pipeline-stage tasks run on
+  `ResilientTask`: `autoretry_for` infra errors (`OperationalError`, `DBAPIError`, redis
+  connection/timeout) with exponential backoff; `on_failure` → dead-letter row (task + args +
+  traceback). `RunCancelled` excluded. Requeue gated by a fixed task-name allow-list.
+  `GET/POST/DELETE /admin/dead-letters*`.
+- **`idempotency_keys`** + `IdempotencyService`. Every `POST /pipeline/stages/*:run` routes through
+  one `_trigger()` that honours an `Idempotency-Key` header — a repeat replays the stored `202`
+  without re-triggering; the key is persisted in the same transaction as the `pipeline_runs` row.
+  Scoped `(key, method, path)`.
+- **`pipelines/retention.py`** + `retention:run` stage + `run_retention_beat` (03:17 UTC fallback)
+  + `infra/n8n/40-retention.json` (03:00). Bounded purge of `activity_log` / `llm_calls` /
+  `pipeline_runs` past TTL, `company_sources.raw_payload` nulled (row kept), terminal
+  `notifications`, `idempotency_keys`, and **unengaged contacts** (no outreach, no thread,
+  > `retention.unengaged_contact_days`) hard-deleted + `suppression_list(reason=retention)`.
+  Windows floored in code; `dry_run` reports counts only; `suppression_list` never touched.
+- **GDPR** — `GET /gdpr/export?email=` (Subject Access Request) and `POST /gdpr/erase`
+  (`domains/ops/gdpr.py`); `DELETE /contacts/{id}?suppress=true` retained. New
+  `SuppressionReason.RETENTION`; `0011` widens the reason CHECK.
+- **`domains/email/compliance.ensure_opt_out_footer`** — appends a plain-text opt-out line in the
+  dispatcher if the body has none. No path to send outreach without one.
+- **Observability** — `MetricsService`: hand-rolled Prometheus text at `GET /api/v1/metrics`
+  (queue depth, send rate, AI spend MTD, notification/pipeline failures, dead-letter depth,
+  breaker state) + JSON `GET /admin/diagnostics`. `/health/ready` gains gmail + worker-heartbeat
+  checks. Optional OpenTelemetry (`core/observability.py`, `[otel]` extra, `OTEL_ENABLED`) —
+  auto-instruments FastAPI / httpx / SQLAlchemy / Celery over OTLP, inert by default.
+- **`core/ratelimit.py`** — token-bucket ASGI middleware keyed by bearer token (or client IP),
+  `/health` exempt, `429` + `problem+json` + `Retry-After`.
+- **Frontend** — `/reports` (rendered Markdown, dependency-free renderer), `/ops` (diagnostics +
+  circuit breakers + dead-letter queue with requeue/discard), dashboard latest-daily-report card.
+- **Ops** — `infra/deploy.sh` (pull → build → migrate one-shot → roll → `/health` gate),
+  `infra/n8n/import-workflows.sh`, `infra/loadtest/` (locust + dispatch/fan-out bench).
+- **Docs** — `DEPLOYMENT.md`, `RUNBOOK.md`, `SECURITY.md`, `DELIVERABILITY.md`.
+- **Tests** — `test_resilience.py`, `test_ratelimit.py`, `test_ops.py`, `test_retention.py`,
+  `test_deliverability.py`. 405+ backend tests.
+
+**Changed**
+- Beat schedule gains `retention-purge` (nightly).
+- `docs/openapi.json` regenerated.
+
+**Security**
+- Full-branch security review — **no HIGH or MEDIUM findings**. Residual note: dead-letter
+  tracebacks may capture sensitive strings; owner-only + retention-swept (`docs/SECURITY.md`).
+
 ## [Unreleased]
 
 ### M9 + M10 — Smart notifications, operator dashboard, activity timeline, reports
