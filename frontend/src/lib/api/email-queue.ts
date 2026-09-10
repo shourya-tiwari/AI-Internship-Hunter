@@ -109,6 +109,30 @@ export const emailQueueApi = {
     id: string,
     body: { scheduled_for?: string | null; priority?: number },
   ) => apiData<EmailQueueRow>(`/api/v1/email-queue/${id}`, { token, method: "PATCH", body }),
+  bulkEnqueue: (token: string | null, dry_run: boolean, company_ids?: string[]) =>
+    apiData<{
+      selected: number;
+      scheduled: number;
+      deferred: number;
+      dry_run: boolean;
+      preview: {
+        outreach_message_id: string;
+        company_id: string;
+        scheduled_for: string;
+        status: string;
+        cooldown_reason: string | null;
+      }[];
+    }>("/api/v1/email-queue/bulk-enqueue", {
+      token,
+      method: "POST",
+      body: { dry_run, company_ids: company_ids ?? null },
+    }),
+  reorder: (token: string | null, ordered_ids: string[]) =>
+    apiData<EmailQueueRow[]>("/api/v1/email-queue/reorder", {
+      token,
+      method: "POST",
+      body: { ordered_ids },
+    }),
 };
 
 export const gmailApi = {
