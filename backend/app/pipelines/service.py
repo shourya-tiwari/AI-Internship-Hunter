@@ -21,6 +21,7 @@ from app.pipelines.reply_scan import REPLY_SCAN_KIND
 from app.pipelines.reporting import REPORTING_KIND
 from app.pipelines.repository import PipelineRunRepository, RunFilters
 from app.pipelines.research import RESEARCH_KIND
+from app.pipelines.retention import RETENTION_KIND
 from app.pipelines.schemas import (
     PipelineRunRead,
     ProviderInfo,
@@ -35,6 +36,7 @@ _STAGE_KINDS = {
     "reply-scan": REPLY_SCAN_KIND,
     "followups": FOLLOWUPS_KIND,
     "daily-report": REPORTING_KIND,
+    "retention": RETENTION_KIND,
 }
 
 
