@@ -19,6 +19,12 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.events import (
+    ENGINEERING_CONTACT_FOUND,
+    WORK_EMAIL_FOUND,
+    DomainEvent,
+    publish,
+)
 from app.core.http import HttpFetcher, PoliteClient
 from app.core.logging import get_logger
 from app.domains.companies.enums import CompanyStatus
@@ -396,6 +402,41 @@ async def run_contact_discovery(
                 created += int(result.created)
                 promoted += int(result.email_promoted)
                 review += int(result.review_required)
+                if result.created and prep.role_category in _RELEVANT_ROLES:
+                    publish(
+                        DomainEvent(
+                            name=ENGINEERING_CONTACT_FOUND,
+                            title=f"{prep.full_name} at {company.name}",
+                            summary=f"{prep.role_title or prep.role_category.value}",
+                            entity_type="company",
+                            entity_id=str(company.id),
+                            payload={
+                                "company": company.name,
+                                "name": prep.full_name,
+                                "role": prep.role_title,
+                                "dedup": f"contact:{result.contact_id}",
+                            },
+                        ),
+                        session,
+                    )
+                if result.email_promoted:
+                    contact = session.get(Contact, result.contact_id)
+                    publish(
+                        DomainEvent(
+                            name=WORK_EMAIL_FOUND,
+                            title=f"Verified email for {prep.full_name}",
+                            summary=(contact.email if contact else "") or "",
+                            entity_type="company",
+                            entity_id=str(company.id),
+                            payload={
+                                "company": company.name,
+                                "name": prep.full_name,
+                                "email": contact.email if contact else None,
+                                "dedup": f"work_email:{result.contact_id}",
+                            },
+                        ),
+                        session,
+                    )
             totals["contacts_new"] += created
             totals["emails_verified"] += promoted
             totals["review_required"] += review
