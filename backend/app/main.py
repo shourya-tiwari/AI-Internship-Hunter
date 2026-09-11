@@ -13,6 +13,7 @@ from app.api.v1 import api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.logging import CorrelationIdMiddleware, configure_logging, get_logger
+from app.core.ratelimit import RateLimitMiddleware
 
 logger = get_logger(__name__)
 
@@ -40,6 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Correlation id must wrap everything so error responses carry it too.
     app.add_middleware(CorrelationIdMiddleware)
+    app.add_middleware(RateLimitMiddleware, settings=settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -55,6 +57,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.wiring import register_consumers
 
     register_consumers()
+
+    if settings.otel_enabled:
+        from app.core.observability import init_tracing
+
+        init_tracing(settings, app=app)
+
     return app
 
 

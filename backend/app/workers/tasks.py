@@ -345,6 +345,21 @@ def run_retention_task(
     return {"ok": True, "stats": stats}
 
 
+@celery_app.task(name="workers.run_retention_beat")  # type: ignore[untyped-decorator]
+def run_retention_beat() -> dict[str, Any]:
+    """Beat fallback: create a run + purge, so retention survives n8n downtime (M11)."""
+    from app.pipelines.base import new_run
+    from app.pipelines.retention import RETENTION_KIND, run_retention_sync
+
+    bind_correlation_id(None)
+    with session_factory() as session:
+        run = new_run(session, kind=RETENTION_KIND, trigger="beat")
+        session.flush()
+        stats = run_retention_sync(session, run, dry_run=False)
+    logger.info("retention_beat_done", stats=stats)
+    return {"ok": True, "stats": stats}
+
+
 # -- dead-letter requeue wiring (M11) ---------------------------------------
 def _register_requeue_dispatchers() -> None:
     from app.domains.ops.deadletter import register_requeue
