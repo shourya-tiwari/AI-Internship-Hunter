@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from functools import partial
 from typing import Any, Protocol
 
 from app.core.config import Settings, get_settings
 from app.core.logging import get_logger
+from app.core.resilience import CircuitBreaker, CircuitOpenError
 from app.integrations.llm.base import (
     LLMError,
     LLMResponseError,
@@ -116,15 +118,24 @@ class LLMRouter:
 
         for route in routes:
             provider = self._provider(route.provider_key)
+            breaker = CircuitBreaker(f"llm:{route.provider_key}", fail_max=6, reset_after=60.0)
+            call = partial(
+                provider.complete,
+                prompt=prompt,
+                model=route.model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                response_schema=response_schema,
+            )
             for attempt in range(self._retries + 1):
                 try:
-                    result = await provider.complete(
-                        prompt=prompt,
-                        model=route.model,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        response_schema=response_schema,
+                    result = await breaker.call(call, count_as_failure=LLMTransientError)
+                except CircuitOpenError as exc:
+                    last_error = exc
+                    logger.warning(
+                        "llm_route_circuit_open", purpose=purpose, provider=route.provider_key
                     )
+                    break
                 except LLMTransientError as exc:
                     last_error = exc
                     if attempt < self._retries:
