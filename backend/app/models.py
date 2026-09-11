@@ -13,6 +13,7 @@ from app.domains.contacts.models import Contact
 from app.domains.email.models import EmailEvent, EmailQueue, GmailSyncState, OAuthToken
 from app.domains.jobs.models import Job
 from app.domains.notifications.models import Notification
+from app.domains.ops.models import DeadLetterTask, IdempotencyKey
 from app.domains.outreach.models import OutreachMessage, Resume
 from app.domains.profile.models import Profile
 from app.domains.research.models import CompanyResearch, CompanyResearchVersion
@@ -29,9 +30,11 @@ __all__ = [
     "CompanyResearchVersion",
     "CompanySource",
     "Contact",
+    "DeadLetterTask",
     "EmailEvent",
     "EmailQueue",
     "GmailSyncState",
+    "IdempotencyKey",
     "InboundMessage",
     "Job",
     "LlmCall",
