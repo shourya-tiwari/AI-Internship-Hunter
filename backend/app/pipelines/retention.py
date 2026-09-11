@@ -59,14 +59,27 @@ _DEFAULTS: dict[str, int] = {
 _TERMINAL_NOTIFICATION = ("sent", "failed", "skipped")
 
 
+#: hard floor per key so a fat-fingered ``0`` in settings can never purge everything
+_FLOOR: dict[str, int] = {
+    "retention.activity_log_days": 7,
+    "retention.llm_calls_days": 7,
+    "retention.raw_payload_days": 7,
+    "retention.pipeline_run_days": 7,
+    "retention.notification_days": 7,
+    "retention.idempotency_key_hours": 1,
+    "retention.unengaged_contact_days": 90,
+}
+
+
 def _cfg(session: Session, key: str) -> int:
     from app.domains.settings.service import SettingsService
 
     value = SettingsService(session).get_effective_map().get(key, _DEFAULTS[key])
     try:
-        return int(value)
+        parsed = int(value)
     except (TypeError, ValueError):
-        return _DEFAULTS[key]
+        parsed = _DEFAULTS[key]
+    return max(parsed, _FLOOR[key])
 
 
 def purge(
