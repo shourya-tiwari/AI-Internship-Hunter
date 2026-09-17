@@ -8,6 +8,39 @@ no public release cadence yet; each milestone lands on `main` behind a PR.
 
 ## [Unreleased]
 
+### Tooling & fixes
+
+**Added**
+- **`start.ps1` / `start.sh`** — one-command launcher for the Docker Compose stack:
+  checks Docker is running, bootstraps `.env` from `.env.example` and
+  auto-generates `DEV_OWNER_TOKEN` / `SERVICE_TOKEN` / `TOKEN_ENCRYPTION_KEY`,
+  builds + starts every service, polls `/health`, and prints the URLs + login
+  token. `-Down`/`--down`, `-Logs`/`--logs`, `-Reset`/`--reset`, `-Foreground`/
+  `--foreground` flags included.
+- **`.dockerignore`** (root) — `infra/docker-compose.yml`'s build `context` is the
+  repo root for every image; with no `.dockerignore`, `frontend/node_modules`
+  (600MB+) was being shipped to the Docker daemon on **every** build. Excludes
+  `node_modules`, `.next`, Python caches/venvs, `.git`, and `.env*`.
+- **`WEB_PORT`** env var (`.env.example`, `docker-compose.yml`) — makes the
+  frontend's published host port configurable (default `3000`) instead of
+  hardcoded, for when another project already holds that port.
+
+**Fixed**
+- **`docker compose -f infra/docker-compose.yml ...` never loaded the root
+  `.env`.** Compose resolves `${VAR}` interpolation against the *project
+  directory* (dirname of the first `-f` path, i.e. `infra/`), not the repo root
+  or invocation `cwd`. Every documented command — including `infra/deploy.sh`,
+  the project's **production** deploy path — was silently falling back to the
+  compose file's insecure defaults (`dev-owner-token`, `dev-service-token`, an
+  empty `TOKEN_ENCRYPTION_KEY`) instead of erroring. Fixed by adding
+  `--env-file .env` to every documented/scripted invocation
+  (`README.md`, `GETTING_STARTED.md`, `start.ps1`, `start.sh`, `infra/deploy.sh`).
+- **`infra/Dockerfile.web`** — the Next.js standalone server crashed on every
+  container start (`Error: getaddrinfo EAI_AGAIN <container-id>`). Docker
+  auto-sets a `HOSTNAME` env var to the container id, which `server.js` then
+  tried to DNS-resolve as its bind address. Fixed with `ENV HOSTNAME=0.0.0.0`
+  in the runner stage.
+
 ### Documentation
 
 **Added**

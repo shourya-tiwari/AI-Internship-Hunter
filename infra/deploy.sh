@@ -14,7 +14,11 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-COMPOSE=(docker compose -f "${HERE}/docker-compose.yml")
+# --env-file is required: Compose resolves the top-level ${VAR} interpolation in
+# docker-compose.yml against the *project directory* (dirname of -f), which is
+# infra/ here, not the repo root where .env actually lives. Without this flag every
+# secret silently falls back to its insecure compose-file default.
+COMPOSE=(docker compose --env-file "${HERE}/../.env" -f "${HERE}/docker-compose.yml")
 API_URL="${API_URL:-http://localhost:8000}"
 DRY_RUN="${DRY_RUN:-0}"
 

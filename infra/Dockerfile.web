@@ -14,7 +14,10 @@ RUN npm run build
 
 FROM node:20-slim AS runner
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+# HOSTNAME=0.0.0.0 overrides Docker's auto-set HOSTNAME (the container id), which
+# Next.js's standalone server.js otherwise tries to DNS-resolve as its bind address
+# and fails with EAI_AGAIN.
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0
 # node:20-slim already ships a non-root `node` user (uid 1000).
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static

@@ -5,7 +5,12 @@
 # (see ARCHITECTURE.md section 13); everything else deploys unchanged.
 #
 #   cp ../.env.example ../.env      # then edit
-#   docker compose -f infra/docker-compose.yml up --build
+#   docker compose --env-file .env -f infra/docker-compose.yml up --build
+#
+# --env-file is required: without it Compose resolves ${VAR} interpolation
+# above against infra/ (the project directory, i.e. dirname of -f), not the repo
+# root where .env lives, and every secret silently falls back to its default.
+# Prefer ./start.ps1 or ./start.sh, which handle this for you.
 
 name: aih
 
@@ -121,7 +126,7 @@ services:
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     depends_on:
       - api
 

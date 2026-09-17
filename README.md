@@ -67,7 +67,7 @@ flowchart LR
 
 ## Screenshots
 
-> 📸 _Screenshots to be captured into `docs/screenshots/` — run the stack (`docker compose -f infra/docker-compose.yml up`) and grab these views._
+> 📸 _Screenshots to be captured into `docs/screenshots/` — run the stack (`docker compose --env-file .env -f infra/docker-compose.yml up`) and grab these views._
 
 | View | Route | Shows |
 |---|---|---|
@@ -316,11 +316,19 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md) · per-milestone completion criteri
 git clone https://github.com/shourya-tiwari/AI-Internship-Hunter.git
 cd AI-Internship-Hunter
 
+./start.ps1     # Windows — creates .env, generates secrets, builds, starts, prints your login token
+./start.sh      # Mac / Linux / WSL — same thing
+```
+
+That's the whole setup — `start.ps1`/`start.sh` handle `.env` creation and secret
+generation for you. To do it by hand instead (or to see exactly what they run):
+
+```bash
 cp .env.example .env
 # minimum: set DEV_OWNER_TOKEN, SERVICE_TOKEN, OWNER_EMAIL
 # to send email later: TOKEN_ENCRYPTION_KEY (Fernet), GOOGLE_CLIENT_ID/SECRET
 
-docker compose -f infra/docker-compose.yml up --build
+docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
 
 | Service | URL |
@@ -334,7 +342,7 @@ Sign in with your `DEV_OWNER_TOKEN`. Migrations run automatically. Then follow t
 **Local backend dev:**
 
 ```bash
-docker compose -f infra/docker-compose.yml up db redis      # Postgres + Redis
+docker compose --env-file .env -f infra/docker-compose.yml up db redis      # Postgres + Redis
 cd backend && python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]" && cp .env.example .env
 python -m app.cli db upgrade

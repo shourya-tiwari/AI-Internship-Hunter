@@ -1,0 +1,33 @@
+# Applies to every image build in infra/docker-compose.yml (build context = repo root).
+# Dockerfiles COPY only backend/ and frontend/ explicitly and install deps inside the
+# image, so none of this needs to reach the Docker daemon as build context.
+
+.git
+.github
+
+**/node_modules
+frontend/.next
+frontend/out
+frontend/coverage
+
+**/__pycache__
+**/*.pyc
+backend/.venv
+.venv
+venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+backend/*.egg-info
+
+.env
+.env.*
+!.env.example
+!*/.env.example
+
+docs
+*.md
+!README.md
+
+.DS_Store
+Thumbs.db

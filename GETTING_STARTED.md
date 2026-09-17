@@ -10,6 +10,13 @@ It is written for the **single operator** (you). There is no multi-user setup.
 > command and runs migrations automatically. The **local dev** path runs the
 > backend and frontend directly on your machine against a Dockerised Postgres +
 > Redis. Both are covered below.
+>
+> **Fastest start:** `./start.ps1` (Windows) or `./start.sh` (Mac/Linux/WSL) at the
+> repo root does the whole Docker Compose path for you — creates `.env`,
+> generates the three required secrets, builds, starts, waits for health, and
+> prints the URLs + your login token. `-Down` / `--down`, `-Logs` / `--logs`, and
+> `-Reset` / `--reset` (wipes data) are also available. §3d below is what it runs
+> under the hood, for anyone who wants to do it by hand or understand each step.
 
 ---
 
@@ -227,6 +234,7 @@ Legend: **R** = required, **O** = optional, **D** = safe to leave at the default
 | Variable | R/O/D | Default | Notes |
 |---|---|---|---|
 | `NEXT_PUBLIC_API_BASE_URL` | R | `http://localhost:8000` | The **browser-reachable** API URL. In production, your API's public URL. |
+| `WEB_PORT` | D | `3000` | Host port the `web` container is published on (Docker Compose only). Override if 3000 is taken by another app; also update `CORS_ORIGINS` and `GOOGLE_OAUTH_REDIRECT_URI` to match. |
 
 #### n8n
 
@@ -300,9 +308,18 @@ N8N_BASIC_AUTH_PASSWORD=<something better than change-me>
 
 #### Option A — Docker Compose (recommended)
 
+`./start.ps1` / `./start.sh` do this step for you (see the callout in §1). By hand:
+
 ```bash
-docker compose -f infra/docker-compose.yml up --build
+docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
+
+**Always pass `--env-file .env`.** Compose resolves the `${VAR}` interpolation in
+`infra/docker-compose.yml` against the *project directory* — the directory of the
+file passed to `-f`, i.e. `infra/`, not the repo root where `.env` actually lives.
+Without `--env-file .env`, every secret silently falls back to its insecure
+compose-file default (`dev-owner-token`, empty `TOKEN_ENCRYPTION_KEY`, …) instead
+of erroring, which is easy to miss.
 
 This starts `db`, `redis`, runs the `migrate` one-shot (`python -m app.cli db upgrade`),
 then `api`, `worker`, `beat`, `web`, and `n8n`. Migrations run automatically on
@@ -311,7 +328,7 @@ every `up`. Watch for `api` reporting healthy.
 | Service | URL |
 |---|---|
 | API + Swagger | http://localhost:8000/api/v1/docs |
-| Frontend | http://localhost:3000 |
+| Frontend | http://localhost:3000 (or `WEB_PORT` if you set one) |
 | n8n | http://localhost:5678 |
 
 To run detached: add `-d`. To rebuild after code changes: `--build`.
@@ -321,7 +338,7 @@ To run detached: add `-d`. To rebuild after code changes: `--build`.
 Terminal 1 — Postgres + Redis via Docker:
 
 ```bash
-docker compose -f infra/docker-compose.yml up db redis
+docker compose --env-file .env -f infra/docker-compose.yml up db redis
 ```
 
 Terminal 2 — backend:
@@ -615,19 +632,19 @@ python -m app.cli pipeline run followups
 Run the CLI inside Docker:
 
 ```bash
-docker compose -f infra/docker-compose.yml exec api python -m app.cli pipeline run discovery
+docker compose --env-file .env -f infra/docker-compose.yml exec api python -m app.cli pipeline run discovery
 ```
 
 ### Docker commands
 
 ```bash
-docker compose -f infra/docker-compose.yml ps
-docker compose -f infra/docker-compose.yml logs -f api
-docker compose -f infra/docker-compose.yml logs -f worker beat
-docker compose -f infra/docker-compose.yml restart api
-docker compose -f infra/docker-compose.yml up -d --build api worker beat
-docker compose -f infra/docker-compose.yml down          # stop (keeps volumes)
-docker compose -f infra/docker-compose.yml down -v       # stop + delete db/n8n data (DESTRUCTIVE)
+docker compose --env-file .env -f infra/docker-compose.yml ps
+docker compose --env-file .env -f infra/docker-compose.yml logs -f api
+docker compose --env-file .env -f infra/docker-compose.yml logs -f worker beat
+docker compose --env-file .env -f infra/docker-compose.yml restart api
+docker compose --env-file .env -f infra/docker-compose.yml up -d --build api worker beat
+docker compose --env-file .env -f infra/docker-compose.yml down          # stop (keeps volumes)
+docker compose --env-file .env -f infra/docker-compose.yml down -v       # stop + delete db/n8n data (DESTRUCTIVE)
 ```
 
 ### Logs — what to grep for
@@ -668,7 +685,7 @@ Structured JSON logs (`LOG_JSON=true`). Useful event names:
 | Error | Cause |
 |---|---|
 | API won't start, `TOKEN_ENCRYPTION_KEY` errors on Gmail routes | key missing or not a valid Fernet key (must be the exact `Fernet.generate_key()` output). |
-| `DATABASE_URL` connection refused (local dev) | Postgres not running — `docker compose -f infra/docker-compose.yml up db redis`. |
+| `DATABASE_URL` connection refused (local dev) | Postgres not running — `docker compose --env-file .env -f infra/docker-compose.yml up db redis`. |
 | `DATABASE_URL` "driver" errors | wrong scheme — must be `postgresql+psycopg://`, not `postgres://`. |
 | 401 on every request | wrong bearer token, or `AUTH_MODE=supabase` without Supabase env set. |
 | CORS errors in the browser | add the frontend origin to `CORS_ORIGINS`. |
@@ -678,11 +695,11 @@ Structured JSON logs (`LOG_JSON=true`). Useful event names:
 
 ```bash
 # is it migrated?
-docker compose -f infra/docker-compose.yml exec api python -m app.cli db current
+docker compose --env-file .env -f infra/docker-compose.yml exec api python -m app.cli db current
 # open a psql shell
-docker compose -f infra/docker-compose.yml exec db psql -U aih -d aih
+docker compose --env-file .env -f infra/docker-compose.yml exec db psql -U aih -d aih
 # re-run migrations
-docker compose -f infra/docker-compose.yml exec api python -m app.cli db upgrade
+docker compose --env-file .env -f infra/docker-compose.yml exec api python -m app.cli db upgrade
 ```
 
 If migrations fail on a fresh DB, drop and recreate:
@@ -769,7 +786,7 @@ Verify **every** item. This is the difference between outreach and a blocklist.
 
 | | Local dev (Option B) | Docker "prod-like" (Option A) | Deployed (VPS / Railway) |
 |---|---|---|---|
-| **Start** | `uvicorn app.main:app --reload` + `celery … worker` + `celery … beat` + `npm run dev` | `docker compose -f infra/docker-compose.yml up --build` | `./infra/deploy.sh` |
+| **Start** | `uvicorn app.main:app --reload` + `celery … worker` + `celery … beat` + `npm run dev` | `docker compose --env-file .env -f infra/docker-compose.yml up --build` | `./infra/deploy.sh` |
 | **DB** | Dockerised Postgres (`up db redis`), `DATABASE_URL=…@localhost` | bundled `db` service, `…@db` | **Supabase**, `DATABASE_URL` = Supabase DSN; `db` service removed |
 | **Migrations** | manual: `python -m app.cli db upgrade` | automatic: the `migrate` one-shot on every `up` | `deploy.sh` runs `docker compose run --rm api python -m app.cli db upgrade` **before** rolling |
 | **`.env`** | `backend/.env` + `frontend/.env.local` (localhost URLs) | root `.env` (compose service-name URLs) | root `.env` from your secret store; `ENVIRONMENT=production`, `LOG_JSON=true`, `DEBUG=false` |
@@ -803,30 +820,32 @@ DRY_RUN=1 ./infra/deploy.sh                      # print the steps without runni
 ### Stop
 
 ```bash
-docker compose -f infra/docker-compose.yml down          # stop all, keep data volumes
+./start.ps1 -Down    # or ./start.sh --down — shortcut for the line below
+docker compose --env-file .env -f infra/docker-compose.yml down          # stop all, keep data volumes
 # Ctrl-C if running in the foreground
 ```
 
 ### Restart
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d          # start again (re-runs migrate)
-docker compose -f infra/docker-compose.yml restart api    # one service
-docker compose -f infra/docker-compose.yml up -d --build api worker beat   # after a code change
+./start.ps1           # or ./start.sh — safe to re-run any time
+docker compose --env-file .env -f infra/docker-compose.yml up -d          # start again (re-runs migrate)
+docker compose --env-file .env -f infra/docker-compose.yml restart api    # one service
+docker compose --env-file .env -f infra/docker-compose.yml up -d --build api worker beat   # after a code change
 ```
 
 ### Restart individual services
 
 ```bash
-docker compose -f infra/docker-compose.yml restart worker beat   # e.g. after changing the Beat schedule
-docker compose -f infra/docker-compose.yml restart n8n           # after changing SERVICE_TOKEN / timezone
+docker compose --env-file .env -f infra/docker-compose.yml restart worker beat   # e.g. after changing the Beat schedule
+docker compose --env-file .env -f infra/docker-compose.yml restart n8n           # after changing SERVICE_TOKEN / timezone
 ```
 
 ### Migrations
 
 ```bash
-docker compose -f infra/docker-compose.yml exec api python -m app.cli db upgrade
-docker compose -f infra/docker-compose.yml exec api python -m app.cli db current
+docker compose --env-file .env -f infra/docker-compose.yml exec api python -m app.cli db upgrade
+docker compose --env-file .env -f infra/docker-compose.yml exec api python -m app.cli db current
 # local dev: cd backend && python -m app.cli db upgrade
 ```
 
@@ -840,13 +859,13 @@ code. Roll back by checking out the previous tag and re-deploying (prefer rollin
 
 ```bash
 # backup (custom format, off-box)
-docker compose -f infra/docker-compose.yml exec db pg_dump -U aih -Fc aih > "aih-$(date +%F).dump"
+docker compose --env-file .env -f infra/docker-compose.yml exec db pg_dump -U aih -Fc aih > "aih-$(date +%F).dump"
 
 # restore into a fresh db
-docker compose -f infra/docker-compose.yml down -v      # wipe (DESTRUCTIVE)
-docker compose -f infra/docker-compose.yml up -d db
-cat aih-2026-09-10.dump | docker compose -f infra/docker-compose.yml exec -T db pg_restore -U aih -d aih --clean --if-exists
-docker compose -f infra/docker-compose.yml up -d        # bring the rest up
+docker compose --env-file .env -f infra/docker-compose.yml down -v      # wipe (DESTRUCTIVE)
+docker compose --env-file .env -f infra/docker-compose.yml up -d db
+cat aih-2026-09-10.dump | docker compose --env-file .env -f infra/docker-compose.yml exec -T db pg_restore -U aih -d aih --clean --if-exists
+docker compose --env-file .env -f infra/docker-compose.yml up -d        # bring the rest up
 ```
 
 Also back up **`RESUME_STORAGE_DIR`** (the resume files — the DB only holds the
@@ -899,7 +918,7 @@ From zero to fully operational:
 - [ ] (optional) `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `DISCORD_WEBHOOK_URL`
 
 ### Bring it up
-- [ ] `docker compose -f infra/docker-compose.yml up --build` — all services healthy
+- [ ] `docker compose --env-file .env -f infra/docker-compose.yml up --build` — all services healthy
 - [ ] `curl .../api/v1/health` returns `{"status":"ok"}`
 - [ ] `.../api/v1/health/ready` returns `ready: true`
 - [ ] Logged into http://localhost:3000 with `DEV_OWNER_TOKEN`
